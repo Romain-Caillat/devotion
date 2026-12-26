@@ -11,7 +11,7 @@ import {
 } from '@platejs/media/react';
 import { AudioLines, FileUp, Film, ImageIcon, Loader2Icon } from 'lucide-react';
 import { KEYS } from 'platejs';
-import { PlateElement, useEditorPlugin, withHOC } from 'platejs/react';
+import { PlateElement, useEditorPlugin, useReadOnly, withHOC } from 'platejs/react';
 import { useFilePicker } from 'use-file-picker';
 
 import { cn } from '@/lib/utils';
@@ -56,6 +56,7 @@ export const PlaceholderElement = withHOC(
   PlaceholderProvider,
   function PlaceholderElement(props: PlateElementProps<TPlaceholderElement>) {
     const { editor, element } = props;
+    const readOnly = useReadOnly();
 
     const { api } = useEditorPlugin(PlaceholderPlugin);
     const { t } = useTranslation('editor');
@@ -145,6 +146,9 @@ export const PlaceholderElement = withHOC(
 
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isReplaced]);
+
+    // An empty slot: only someone who can fill it needs to see it.
+    if (readOnly) return <PlateElement {...props} />;
 
     return (
       <PlateElement className="my-1" {...props}>

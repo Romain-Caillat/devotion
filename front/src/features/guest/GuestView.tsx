@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams } from 'react-router'
 import { ApiError, getBlockGql, getShareTokenContext, registerGuestToken } from '@/lib/api'
+import { GuestBaseContext } from '@/lib/entryPath'
 import type { BlockKind, ShareTokenContext } from '@/lib/types'
 import { PageView } from '@/features/editor/PageView'
 import { DatabaseView } from '@/features/database'
@@ -130,8 +131,9 @@ export function GuestView() {
         <span className="text-xs text-muted-foreground">{t('view.banner')}</span>
       </header>
       <main className="flex flex-1 flex-col">
+        <GuestBaseContext.Provider value={`/share/${token}`}>
         {target.type === 'dashboard' ? (
-          <DashboardView wallMode blockId={target.id} />
+          <DashboardView wallMode readOnly blockId={target.id} />
         ) : target.type === 'collection' ? (
           <DatabaseView readOnly blockId={target.id} />
         ) : target.type === 'page' ? (
@@ -139,6 +141,7 @@ export function GuestView() {
         ) : (
           <GuestNotFound />
         )}
+        </GuestBaseContext.Provider>
       </main>
     </div>
   )

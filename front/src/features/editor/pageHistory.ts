@@ -6,6 +6,7 @@
 
 import type { ParseKeys } from 'i18next'
 import { i18n } from '@/i18n'
+import { isProtected } from '@/lib/crypto/values'
 import { isComputedType, type Property } from '@/lib/types'
 
 export type DiffLine = { kind: 'same' | 'added' | 'removed'; text: string }
@@ -112,7 +113,8 @@ export function valueChanges(
 /**
  * The values patch that brings an entry back to `target`: every current
  * cell is set to its old value or cleared. Properties deleted from the
- * database since then are left out — the server would refuse them.
+ * database since then are left out — the server would refuse them. So
+ * is a readable value over a cell protected since: it stays protected.
  */
 export function valuesRestorePatch(
   current: Record<string, unknown> | undefined,
@@ -125,6 +127,7 @@ export function valuesRestorePatch(
     const now = current?.[name]
     const then = target?.[name]
     if (JSON.stringify(now ?? null) === JSON.stringify(then ?? null)) continue
+    if (isProtected(now) && then != null && !isProtected(then)) continue
     patch[name] = then ?? null
   }
   return patch

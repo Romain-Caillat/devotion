@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Link } from 'react-router'
 import { useTranslation } from 'react-i18next'
+import { useEntryPath } from '@/lib/entryPath'
 import { updateBlock } from '@/lib/api'
 import type { Block } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
@@ -34,6 +35,7 @@ interface TitleCellProps {
 export function TitleCell({ entry, actions }: TitleCellProps) {
   const { t } = useTranslation(['database', 'common'])
   const title = blockTitle(entry, t('common:untitled'))
+  const entryPath = useEntryPath()
   return (
     <EntryMenu
       entry={entry}
@@ -41,7 +43,7 @@ export function TitleCell({ entry, actions }: TitleCellProps) {
       disabled={!actions}
       render={
         <Link
-          to={`/page/${entry.id}`}
+          to={entryPath(entry.id)}
           className="block max-w-full truncate px-3 py-1.5 text-sm text-foreground underline-offset-4 hover:bg-muted hover:underline focus:outline-none focus:ring-2 focus:ring-ring focus:ring-inset"
           aria-label={t('table.openEntryAriaLabel', { title })}
         >

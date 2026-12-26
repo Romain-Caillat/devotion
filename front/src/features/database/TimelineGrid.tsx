@@ -128,6 +128,18 @@ export function addZoomUnits(d: Date, zoom: TimelineZoom, units: number): Date {
   }
 }
 
+/**
+ * `d` moved by whole zoom units, day kept: the 15th of a month dragged one
+ * month on is the 15th, and the 31st lands on the last day of a shorter month.
+ */
+export function moveByZoomUnits(d: Date, zoom: TimelineZoom, units: number): Date {
+  if (zoom === 'day' || zoom === 'week') return utcAddDays(d, units * (zoom === 'week' ? 7 : 1))
+  const year = d.getUTCFullYear()
+  const month = d.getUTCMonth() + units * (zoom === 'quarter' ? 3 : 1)
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
+  return new Date(Date.UTC(year, month, Math.min(d.getUTCDate(), lastDay)))
+}
+
 function ticksBetween(start: Date, end: Date, zoom: TimelineZoom): number {
   const a = snapToZoom(start, zoom)
   const b = snapToZoom(end, zoom)

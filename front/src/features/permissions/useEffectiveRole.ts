@@ -4,31 +4,29 @@ import type { EffectiveRole } from '@/lib/types'
 
 /**
  * Story 4.3 — fetch the caller's effective role on a block. Used by
- * the Share trigger button to decide whether to render itself.
+ * the Share trigger button to decide whether to render itself, and by
+ * each screen to turn read-only for a reader (`isConfirmedReader`).
  *
- * Returns `'none'` until the first round-trip resolves; consumers
- * gate on `>= 'admin'` to render the trigger.
+ * Returns `'none'` until the answer for THIS block arrives, and when it
+ * cannot be had: the role on the previous block says nothing here.
  */
 export function useEffectiveRole(blockId: string | null): EffectiveRole {
-  const [role, setRole] = useState<EffectiveRole>('none')
+  const [answer, setAnswer] = useState<{ blockId: string; role: EffectiveRole } | null>(null)
 
   useEffect(() => {
-    if (!blockId) {
-      setRole('none')
-      return
-    }
+    if (!blockId) return
     let cancelled = false
     void getEffectiveRoleOnBlock(blockId)
       .then((r) => {
-        if (!cancelled) setRole(r)
+        if (!cancelled) setAnswer({ blockId, role: r })
       })
       .catch(() => {
-        if (!cancelled) setRole('none')
+        if (!cancelled) setAnswer(null)
       })
     return () => {
       cancelled = true
     }
   }, [blockId])
 
-  return role
+  return answer && answer.blockId === blockId ? answer.role : 'none'
 }

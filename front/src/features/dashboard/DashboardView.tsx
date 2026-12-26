@@ -18,8 +18,9 @@ import { DashboardGrid } from './DashboardGrid'
 import { EditLayoutToolbar } from './EditLayoutToolbar'
 import { WidgetPicker } from './WidgetPicker'
 import { ShareDialog, useEffectiveRole } from '@/features/permissions'
+import { ReadOnlyBadge } from '@/components/ReadOnlyBadge'
 import { Button } from '@/components/ui/button'
-import { blockIcon, effectiveAtLeast } from '@/lib/types'
+import { blockIcon, effectiveAtLeast, isConfirmedReader } from '@/lib/types'
 import { useDocumentTitle } from '@/lib/documentTitle'
 
 const TITLE_AUTOSAVE_DELAY = 500
@@ -75,7 +76,7 @@ interface DashboardViewProps {
 export function DashboardView({
   onPageUpdated,
   wallMode = false,
-  readOnly = false,
+  readOnly: readOnlyProp = false,
   blockId,
 }: DashboardViewProps = {}) {
   const { id: routeId } = useParams<{ id: string }>()
@@ -94,6 +95,7 @@ export function DashboardView({
   const [shareOpen, setShareOpen] = useState(false)
   const effectiveRole = useEffectiveRole(wallMode ? null : (id ?? null))
   const canShare = !wallMode && effectiveAtLeast(effectiveRole, 'admin')
+  const readOnly = readOnlyProp || isConfirmedReader(effectiveRole)
   const [dataSources, setDataSources] = useState<Map<string, Block | null>>(
     () => new Map(),
   )
@@ -203,7 +205,7 @@ export function DashboardView({
     // Story 3.6 — wall surface has no title input; defence-in-depth so
     // a future input that ever sets `setTitle(...)` cannot PATCH from a
     // wall route.
-    if (wallMode || !loadedId) return
+    if (wallMode || readOnly || !loadedId) return
     const current = title
     if (current === lastSavedTitle.current) return
     queueSave(
@@ -228,7 +230,7 @@ export function DashboardView({
         },
       },
     )
-  }, [loadedId, title, wallMode, t])
+  }, [loadedId, title, wallMode, readOnly, t])
 
   useEffect(() => {
     if (!loadedId) return
@@ -508,15 +510,22 @@ export function DashboardView({
         ) : (
           <header role="banner" className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-4">
-              <input
-                ref={titleRef}
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder={t('view.untitled')}
-                aria-label={t('view.titleAriaLabel')}
-                className="min-w-0 flex-1 truncate bg-transparent text-3xl font-bold outline-none focus:ring-0"
-              />
+              {readOnly ? (
+                <p className="min-w-0 flex-1 truncate text-3xl font-bold" aria-hidden="true">
+                  {title || t('view.untitled')}
+                </p>
+              ) : (
+                <input
+                  ref={titleRef}
+                  type="text"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder={t('view.untitled')}
+                  aria-label={t('view.titleAriaLabel')}
+                  className="min-w-0 flex-1 truncate bg-transparent text-3xl font-bold outline-none focus:ring-0"
+                />
+              )}
+              {readOnly && <ReadOnlyBadge />}
               {/* Story 3.2 AC10 — `+ Widget` header CTA only shows when
                *  the layout already has at least one widget. The empty-
                *  state's CTA covers the zero-widget case.
@@ -524,7 +533,7 @@ export function DashboardView({
                *  toolbar (Done / Cancel). The "Edit layout" trigger
                *  itself is hidden below `md:` (mobile single-column
                *  flow). */}
-              {entries.length > 0 && !editMode && (
+              {entries.length > 0 && !editMode && !readOnly && (
                 <div className="flex shrink-0 items-center gap-2">
                   {canShare && (
                     <Button

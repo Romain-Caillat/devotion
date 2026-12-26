@@ -159,7 +159,8 @@
     "VALIDATION_ERROR_PLUGIN_URL": "The address must start with https://.",
     "VALIDATION_ERROR_PLUGIN_TOKEN": "The token is empty or malformed.",
     "VALIDATION_ERROR_PLUGIN_CERTIFICATE": "Paste one certificate, in PEM format.",
-    "VALIDATION_ERROR_WIDGET_CONFIG_PLUGIN": "This panel does not exist."
+    "VALIDATION_ERROR_WIDGET_CONFIG_PLUGIN": "This panel does not exist.",
+    "VALIDATION_ERROR_VALUE_PROTECTED": "“{{column}}” holds a protected value: nothing was changed. Open the entry to edit it, or to make it ordinary first."
   },
   "save": {
     "failed": "Failed to save",

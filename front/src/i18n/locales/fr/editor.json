@@ -480,7 +480,10 @@
     "importedMarkdown": "Markdown importé",
     "importedHtml": "HTML importé",
     "unsupportedFile": "Type de fichier non pris en charge. Utilisez un fichier .md ou .html",
-    "importFailed": "L'import a échoué"
+    "importFailed": "L'import a échoué",
+    "importConfirmTitle": "Remplacer cette page ?",
+    "importConfirmBody": "Le contenu de « {{file}} » remplace tout ce qui est écrit sur cette page. L'historique de la page garde le texte actuel.",
+    "importConfirm": "Remplacer"
   },
   "pageView": {
     "loadFailed": "Impossible de charger la page",

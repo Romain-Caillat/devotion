@@ -16,7 +16,7 @@ const RAW = new Uint8Array(32).fill(3)
 const mocks = vi.hoisted(() => ({
   unlockWithPasskey: vi.fn(),
   listCollectionEntries: vi.fn(),
-  updateEntryValues: vi.fn(),
+  writeOrdinaryValue: vi.fn(),
   setPropertyProtection: vi.fn(),
   writesQueued: vi.fn(),
   stepUpOptions: vi.fn(),
@@ -32,7 +32,7 @@ vi.mock('@/lib/api', async (orig) => ({
   ...(await orig<typeof import('@/lib/api')>()),
   listKeyCopies: vi.fn().mockResolvedValue([{ level: 'secret', keyVersion: 1, wrapper: 'passkey', credentialId: 'c' }]),
   listCollectionEntries: mocks.listCollectionEntries,
-  updateEntryValues: mocks.updateEntryValues,
+  writeOrdinaryValue: mocks.writeOrdinaryValue,
   setPropertyProtection: mocks.setPropertyProtection,
   stepUpOptions: mocks.stepUpOptions,
   getBlocksByIds: vi.fn().mockResolvedValue([]),
@@ -83,7 +83,8 @@ beforeEach(() => {
     mocks.calls.push(`unlock ${level}`)
     await unlockSession.unlock(level, new Uint8Array(RAW), 1)
   })
-  mocks.updateEntryValues.mockReset().mockImplementation(async (id: string, values: Record<string, unknown>) => {
+  mocks.writeOrdinaryValue.mockReset().mockImplementation(async (id: string, name: string, clear: unknown) => {
+    const values = { [name]: clear }
     mocks.calls.push(`write ${id} ${JSON.stringify(values)}`)
     return block(id, { title: id, values })
   })
@@ -140,7 +141,7 @@ describe('makeColumnOrdinary', () => {
     await expect(makeColumnOrdinary('db', { name: 'IBAN', protection: 'secret' })).rejects.toMatchObject({ code: 'WRONG_KEY' })
     expect(mocks.getPasskey).not.toHaveBeenCalled()
     expect(mocks.setPropertyProtection).not.toHaveBeenCalled()
-    expect(mocks.updateEntryValues).not.toHaveBeenCalled()
+    expect(mocks.writeOrdinaryValue).not.toHaveBeenCalled()
   })
 
   it('refuses a YubiKey column in the browser before anything changes', async () => {
@@ -151,7 +152,7 @@ describe('makeColumnOrdinary', () => {
     })
     expect(mocks.unlockWithPasskey).not.toHaveBeenCalled()
     expect(mocks.setPropertyProtection).not.toHaveBeenCalled()
-    expect(mocks.updateEntryValues).not.toHaveBeenCalled()
+    expect(mocks.writeOrdinaryValue).not.toHaveBeenCalled()
   })
 })
 
@@ -177,7 +178,7 @@ describe('"Make ordinary…" on a field', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Decrypt and make ordinary' }))
     await waitFor(() =>
-      expect(mocks.updateEntryValues).toHaveBeenCalledWith('e1', { IBAN: 'FR7630006000011234567890189' }),
+      expect(mocks.writeOrdinaryValue).toHaveBeenCalledWith('e1', 'IBAN', 'FR7630006000011234567890189'),
     )
     expect(mocks.unlockWithPasskey).toHaveBeenCalledWith('secret', expect.anything())
     expect(mocks.setPropertyProtection).not.toHaveBeenCalled()
@@ -225,7 +226,7 @@ describe('"Make ordinary…" on a field', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Decrypt and make ordinary' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(/needs the server/)
     expect(mocks.unlockWithPasskey).not.toHaveBeenCalled()
-    expect(mocks.updateEntryValues).not.toHaveBeenCalled()
+    expect(mocks.writeOrdinaryValue).not.toHaveBeenCalled()
     expect(onEntryUpdated).not.toHaveBeenCalled()
     expect(mocks.toast.success).not.toHaveBeenCalled()
   })

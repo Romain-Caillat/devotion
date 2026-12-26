@@ -108,7 +108,7 @@ export function WidgetFrame({
   // Configure opens a dialog: the closing menu must not pull focus
   // back to the header, or the dialog would lose it.
   const configureChosen = useRef(false)
-  const menuEnabled = !editMode && !wallMode
+  const menuEnabled = !editMode && !wallMode && !readOnly
 
   // Story 3.4 — drag + resize hooks. Both stay mounted unconditionally
   // (rules of hooks); the `disabled` flag short-circuits when edit-mode
@@ -379,13 +379,14 @@ export function WidgetFrame({
               dashboardId={dashboardId}
               onPatched={onPatched}
               wallMode={wallMode}
+              readOnly={readOnly}
             />
           ) : entry.type === 'question' ? (
-            <QuestionWidgetBody entry={entry} unavailable={wallMode || readOnly} />
+            <QuestionWidgetBody entry={entry} unavailable={wallMode} />
           ) : entry.type === 'live' ? (
-            <LiveWidgetBody entry={entry} unavailable={wallMode || readOnly} />
+            <LiveWidgetBody entry={entry} unavailable={wallMode} />
           ) : entry.type === 'plugin' ? (
-            <PluginWidgetBody entry={entry} unavailable={wallMode || readOnly} />
+            <PluginWidgetBody entry={entry} unavailable={wallMode} />
           ) : (
             <TextWidgetBody entry={entry} />
           )}

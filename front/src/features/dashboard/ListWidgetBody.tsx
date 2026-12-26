@@ -180,7 +180,11 @@ function ListWidgetBodyImpl({
   }
 
   // ---- Data ----
-  const visible = (entries ?? []).slice(0, MAX_VISIBLE_ROWS)
+  // Newest first: the server lists a database oldest first, so past
+  // the cap an entry just added would never show.
+  const visible = [...(entries ?? [])]
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+    .slice(0, MAX_VISIBLE_ROWS)
 
   return (
     <div className="flex h-full flex-col gap-2 overflow-hidden">

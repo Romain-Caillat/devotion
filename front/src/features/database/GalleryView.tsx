@@ -6,6 +6,7 @@ import { Plus } from 'lucide-react'
 import {
   listFilteredCollectionEntries,
 } from '@/lib/api'
+import { useEntryPath } from '@/lib/entryPath'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 import { useDebouncedEffect } from '@/lib/useDebouncedEffect'
 import {
@@ -129,6 +130,8 @@ export function GalleryView({
   }, [])
 
   const navigate = useNavigate()
+
+  const entryPath = useEntryPath()
 
   /** Entry point for user-initiated config edits (toolbar popovers,
    *  chip removal). Marks the config as dirty so the debounced PATCH
@@ -353,7 +356,7 @@ export function GalleryView({
       // mis-announce on failure paths.
       setAnnouncement(t('gallery.created'))
       onEntryCreated?.(created)
-      navigate(`/page/${created.id}`)
+      navigate(entryPath(created.id))
     } catch (err) {
       if (!mountedRef.current) return
       setIsCreating(false)
@@ -421,11 +424,13 @@ export function GalleryView({
                 </ul>
               </section>
             ))}
-            <NewEntryCardWrapper
-              isCreating={isCreating}
-              onCreate={handleCreate}
-              standaloneRow
-            />
+            {!readOnly && (
+              <NewEntryCardWrapper
+                isCreating={isCreating}
+                onCreate={handleCreate}
+                standaloneRow
+              />
+            )}
           </div>
         ) : (
           <>
@@ -442,7 +447,7 @@ export function GalleryView({
               {entries.map((entry) => (
                 <GalleryCard key={entry.id} entry={entry} schema={schema} actions={entryActions} />
               ))}
-              <NewEntryCard isCreating={isCreating} onCreate={handleCreate} />
+              {!readOnly && <NewEntryCard isCreating={isCreating} onCreate={handleCreate} />}
             </ul>
           </>
         )}

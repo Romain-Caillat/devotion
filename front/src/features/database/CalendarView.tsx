@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight } from 'lucide-react'
 import { isValid, parseISO } from 'date-fns'
 import { useTranslation } from 'react-i18next'
+import { useEntryPath } from '@/lib/entryPath'
 import { i18n } from '@/i18n'
 import {
   listFilteredCollectionEntries,
@@ -136,6 +137,9 @@ export function CalendarView({
   }, [])
 
   const navigate = useNavigate()
+
+  const entryPath = useEntryPath()
+
   const isMobile = useIsMobile()
 
   /** Entry point for user-initiated config edits (toolbar popovers,
@@ -320,7 +324,7 @@ export function CalendarView({
       setEntries((prev) => prev.map((e) => (e.id === tempId ? created : e)))
       localDirty.current = false
       onEntryCreated?.(created)
-      navigate(`/page/${created.id}`)
+      navigate(entryPath(created.id))
     } catch (err) {
       if (!mountedRef.current) {
         localDirty.current = false
@@ -339,7 +343,7 @@ export function CalendarView({
   }
 
   const handleChipClick = (entryId: string) => {
-    navigate(`/page/${entryId}`)
+    navigate(entryPath(entryId))
   }
 
   // Drag-to-reschedule. Mirrors TimelineView's handleBarDrag flow:

@@ -11,6 +11,7 @@ import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { isValid, parseISO } from 'date-fns'
 import { useTranslation } from 'react-i18next'
+import { useEntryPath } from '@/lib/entryPath'
 import { i18n } from '@/i18n'
 import { Clock, ChevronLeft, ChevronRight } from 'lucide-react'
 import {
@@ -49,6 +50,7 @@ import {
 import {
   TimelineGrid,
   addZoomUnits,
+  moveByZoomUnits,
   snapToZoom,
   toIso,
   type TimelineZoom,
@@ -151,6 +153,9 @@ export function TimelineView({
   }, [])
 
   const navigate = useNavigate()
+
+  const entryPath = useEntryPath()
+
   const isMobile = useIsMobile()
   // Phone agenda headings follow the zoom unit (stable per zoom so the
   // agenda's grouping is not recomputed on every render).
@@ -343,7 +348,7 @@ export function TimelineView({
   }
 
   const handleBarClick = (entryId: string) => {
-    navigate(`/page/${entryId}`)
+    navigate(entryPath(entryId))
   }
 
   // Drag pre-roll: capture rollback snapshot + arm localDirty BEFORE
@@ -406,16 +411,11 @@ export function TimelineView({
       handleBarDragCancel(entryId)
       return
     }
-    const currentSnapped = snapToZoom(currentDate, zoom)
-    const newDate = addZoomUnits(currentSnapped, zoom, deltaTicks)
-    const newIso = toIso(newDate)
-    // Snapped-vs-snapped no-op (E10): handles non-midnight stored
-    // ISOs that would otherwise differ from `newIso` after snapping.
-    if (toIso(currentSnapped) === newIso) {
+    if (deltaTicks === 0) {
       handleBarDragCancel(entryId)
       return
     }
-    await commitMove(entry, newIso)
+    await commitMove(entry, toIso(moveByZoomUnits(currentDate, zoom, deltaTicks)))
   }
 
   // `platform/adapt-mobile-layout` — the phone agenda's "move to another
@@ -551,7 +551,7 @@ export function TimelineView({
       localDirty.current = false
       isCreatingLaneEntryRef.current = false
       onEntryCreated?.(created)
-      navigate(`/page/${created.id}`)
+      navigate(entryPath(created.id))
     } catch (err) {
       if (!mountedRef.current) {
         localDirty.current = false

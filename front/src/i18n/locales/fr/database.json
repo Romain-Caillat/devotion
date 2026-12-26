@@ -181,7 +181,12 @@
       "empty": "Aucune entrée pour l'instant",
       "noMatch": "Aucune entrée ne correspond à « {{query}} »",
       "createAriaLabel": "Créer une entrée : {{query}}",
-      "create": "+ Créer « {{query}} »"
+      "create": "+ Créer « {{query}} »",
+      "change": "Changer la relation",
+      "changeAriaLabel": "Changer {{label}}"
+    },
+    "number": {
+      "unreadable": "Saisissez un nombre"
     }
   },
   "filter": {
@@ -252,7 +257,7 @@
     "typeAriaLabel": "Type de propriété",
     "comingSoon": "Bientôt disponible",
     "typeComingSoon": "{{label}} — bientôt disponible",
-    "apiEmbedNote": "Le type API / Intégration arrive bientôt.",
+    "apiEmbedNote": "Choix multiple, Fichier et API / Intégration arrivent bientôt.",
     "advanced": "Avancé",
     "semanticTags": "Signification",
     "decorators": "Traitements",

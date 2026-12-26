@@ -227,7 +227,7 @@ describe('TimelineView', () => {
     fireEvent.pointerUp(bar, { clientX: 260, pointerId: 1 })
     await waitFor(() => {
       expect(updateEntryValues).toHaveBeenCalledWith('e1', {
-        Due: expect.stringMatching(/2026-05-/),
+        Due: '2026-05-15T00:00:00Z',
       })
     })
   })

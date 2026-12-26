@@ -2,8 +2,9 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
-import { Link2 } from 'lucide-react'
-import { blockRoutePath, type Block, type Property } from '@/lib/types'
+import { Link2, Pencil } from 'lucide-react'
+import type { Block, Property } from '@/lib/types'
+import { useEntryPath } from '@/lib/entryPath'
 import {
   createEntry,
   searchCollectionEntries,
@@ -32,6 +33,8 @@ interface RelationCellProps {
   onCommit: (next: string | null) => void
   ariaLabel: string
   alwaysEditing?: boolean
+  /** The link only: no picker. */
+  readOnly?: boolean
 }
 
 /**
@@ -57,9 +60,11 @@ export function RelationCell({
   onCommit,
   ariaLabel,
   alwaysEditing,
+  readOnly = false,
 }: RelationCellProps) {
   const { t } = useTranslation(['database', 'common'])
   const navigate = useNavigate()
+  const entryPath = useEntryPath()
   const targetCollectionId = property.targetCollectionId
   const stored = typeof value === 'string' && value ? value : null
 
@@ -191,6 +196,13 @@ export function RelationCell({
 
   // Read-mode chip — never renders edit UI when not editing.
   if (!editing) {
+    if (readOnly && !(stored && resolvedTarget)) {
+      return (
+        <span className="block truncate px-2 py-1 text-sm text-muted-foreground">
+          {stored && resolvedTarget === null ? t('cells.relation.unresolved') : '—'}
+        </span>
+      )
+    }
     if (!stored) {
       return (
         <button
@@ -205,22 +217,22 @@ export function RelationCell({
       )
     }
 
-    // Two chip states: resolved (clickable navigates) and unresolved
-    // (muted, no navigation, click opens picker for re-pick).
+    // Resolved: the title opens the entry, the rest of the cell changes
+    // it. Unresolved: muted, no navigation, a click opens the picker.
     if (resolvedTarget) {
       const title = blockTitle(resolvedTarget, t('common:untitled'))
       return (
-        <div className="flex items-center gap-1 px-2 py-1">
+        <div className="group/relation flex items-stretch gap-1 px-2 py-1">
           <button
             ref={triggerRef}
             type="button"
-            className="inline-flex items-center gap-1 rounded bg-muted/60 px-1.5 py-0.5 text-xs text-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
+            className="inline-flex min-w-0 items-center gap-1 rounded bg-muted/60 pointer-coarse:min-h-11 px-1.5 py-0.5 text-xs text-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring"
             aria-label={t('cells.relation.openAriaLabel', { title })}
-            onClick={() => navigate(blockRoutePath(resolvedTarget))}
+            onClick={() => navigate(entryPath(resolvedTarget.id))}
             onKeyDown={(e) => {
               // Enter navigates (default <button> behaviour), Space opens
               // the picker for a quick re-pick.
-              if (e.key === ' ') {
+              if (e.key === ' ' && !readOnly) {
                 e.preventDefault()
                 setEditing(true)
               }
@@ -229,6 +241,21 @@ export function RelationCell({
             <Link2 size={11} aria-hidden="true" />
             <span className="truncate">{title}</span>
           </button>
+          {!readOnly && (
+            <button
+              type="button"
+              className="flex min-h-6 min-w-6 flex-1 items-center justify-end rounded px-1 text-muted-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+              aria-label={t('cells.relation.changeAriaLabel', { label: ariaLabel })}
+              title={t('cells.relation.change')}
+              onClick={() => setEditing(true)}
+            >
+              <Pencil
+                size={12}
+                aria-hidden="true"
+                className="opacity-0 group-focus-within/relation:opacity-100 group-hover/relation:opacity-100 pointer-coarse:opacity-100"
+              />
+            </button>
+          )}
         </div>
       )
     }

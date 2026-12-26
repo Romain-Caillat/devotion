@@ -2,6 +2,7 @@ import { useDraggable } from '@dnd-kit/core'
 import { CSS } from '@dnd-kit/utilities'
 import { useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
+import { useEntryPath } from '@/lib/entryPath'
 import type { Block, Property } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
 import { CellRenderer } from './cells'
@@ -44,6 +45,7 @@ function cancelDrag() {
 export function KanbanCard({ entry, schema, groupProperty, actions }: KanbanCardProps) {
   const { t } = useTranslation(['databaseLayouts', 'common'])
   const navigate = useNavigate()
+  const entryPath = useEntryPath()
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     id: entry.id,
     data: { entryId: entry.id },
@@ -80,7 +82,7 @@ export function KanbanCard({ entry, schema, groupProperty, actions }: KanbanCard
               // movements as clicks, so this branch only fires on genuine
               // clicks.
               if (e.defaultPrevented) return
-              navigate(`/page/${entry.id}`)
+              navigate(entryPath(entry.id))
             }}
           >
             <span className="font-medium text-foreground">

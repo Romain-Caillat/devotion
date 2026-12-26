@@ -149,6 +149,25 @@ describe('RelationCell', () => {
     expect(navigateMock).toHaveBeenCalledWith('/page/t1')
   })
 
+  it('changes the relation with a tap beside its title', async () => {
+    render(
+      withRouter(
+        <RelationCell
+          property={property}
+          value="t1"
+          resolvedTarget={block('t1', 'Alice')}
+          sourceEntryId={SOURCE_ENTRY_ID}
+          sourceCollectionId={SOURCE_COLLECTION_ID}
+          onCommit={vi.fn()}
+          ariaLabel="Owner"
+        />,
+      ),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Change Owner' }))
+    expect(await screen.findByRole('combobox', { name: 'Owner' })).toBeInTheDocument()
+    expect(navigateMock).not.toHaveBeenCalled()
+  })
+
   it('opens the picker on Space and commits a clicked option', async () => {
     const onCommit = vi.fn()
     searchMock.mockResolvedValue([block('t2', 'Bob'), block('t3', 'Carol')])

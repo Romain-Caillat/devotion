@@ -55,7 +55,9 @@
       "refresh": "Impossible d'actualiser ce calendrier",
       "remove": "Impossible de retirer ce calendrier"
     },
-    "lastErrorUnknown": "raison inconnue"
+    "lastErrorUnknown": "raison inconnue",
+    "confirmTitle": "Retirer « {{name}} » ?",
+    "confirmBody": "Ses événements quittent ce calendrier. Pour l'ajouter de nouveau, il faudra recoller son adresse."
   },
   "sourceColumn": "Base"
 }

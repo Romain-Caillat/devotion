@@ -34,6 +34,23 @@ describe('NumberCell', () => {
     expect(onCommit).toHaveBeenCalledWith(null)
   })
 
+  it('keeps the value and says so when the text is not a number', async () => {
+    const onCommit = vi.fn()
+    render(<NumberCell value={10} onCommit={onCommit} ariaLabel="Amount" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Amount' }))
+    const input = (await screen.findByLabelText('Amount')) as HTMLInputElement
+    // What a browser reports for "12e": no value, and `badInput`.
+    fireEvent.change(input, { target: { value: '' } })
+    Object.defineProperty(input, 'validity', { value: { badInput: true }, configurable: true })
+    fireEvent.blur(input)
+    expect(onCommit).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a number')
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(screen.getByRole('button', { name: 'Amount' })).toHaveTextContent('10')
+  })
+
   it('does not call onCommit when clearing an already-empty cell', async () => {
     // Empty → empty round-trips silently (no null-commit spam on blur).
     const onCommit = vi.fn()

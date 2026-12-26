@@ -165,7 +165,8 @@
     "pickColumn": "Choisissez la colonne de dates à afficher.",
     "setColumnFailed": "Impossible d'enregistrer la colonne de dates.",
     "previousMonth": "Mois précédent",
-    "nextMonth": "Mois suivant"
+    "nextMonth": "Mois suivant",
+    "notSetUp": "Ce calendrier n'a pas encore de colonne de date."
   },
   "metrics": {
     "caption": {
@@ -180,9 +181,7 @@
       "avg": "Moyenne des entrées",
       "min": "Minimum des entrées",
       "max": "Maximum des entrées"
-    },
-    "tooMany": "Trop d'entrées : le calcul complet n'est pas encore possible.",
-    "firstN": "~ sur les {{limit, number}} premières"
+    }
   },
   "text": {
     "empty": "Clic droit ou appui long sur le titre, puis <strong>Configurer</strong> pour écrire une note."

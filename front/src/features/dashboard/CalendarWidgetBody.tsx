@@ -36,6 +36,8 @@ interface CalendarWidgetBodyProps {
    * of wall mode into the full editing UI, breaking the ambient
    * promise). Default `false`. */
   wallMode?: boolean
+  /** The date column cannot be picked here. */
+  readOnly?: boolean
 }
 
 /**
@@ -59,6 +61,7 @@ function CalendarWidgetBodyImpl({
   dashboardId,
   onPatched,
   wallMode = false,
+  readOnly = false,
 }: CalendarWidgetBodyProps) {
   const { t } = useTranslation(['dashboard', 'common'])
   const navigate = useNavigate()
@@ -189,6 +192,13 @@ function CalendarWidgetBodyImpl({
 
   // ---- Inline date-property picker (multi-Date + null config OR
   //       configured-but-stale dateProperty after a column rename) ----
+  if (!dateAxisProperty && readOnly) {
+    return (
+      <p className="flex h-full items-center justify-center text-center text-xs text-muted-foreground">
+        {t('calendar.notSetUp')}
+      </p>
+    )
+  }
   if (!dateAxisProperty) {
     const staleConfiguredName =
       cfg.dateProperty &&
@@ -311,7 +321,8 @@ export const CalendarWidgetBody = memo(
     prev.entry === next.entry &&
     (prev.dataSource?.id ?? null) === (next.dataSource?.id ?? null) &&
     prev.dashboardId === next.dashboardId &&
-    (prev.wallMode ?? false) === (next.wallMode ?? false),
+    (prev.wallMode ?? false) === (next.wallMode ?? false) &&
+    (prev.readOnly ?? false) === (next.readOnly ?? false),
 )
 
 export { CalendarWidgetBodyImpl as CalendarWidgetBodyForTest }

@@ -34,8 +34,9 @@ import type { PagePickerKind } from '@/components/ui/slash-node'
 import { AgentTouchMark } from '@/features/agents/AgentTouchMark'
 import { Breadcrumbs } from '@/features/sidebar/Breadcrumbs'
 import { ShareDialog, useEffectiveRole } from '@/features/permissions'
+import { ReadOnlyBadge } from '@/components/ReadOnlyBadge'
 import { Button } from '@/components/ui/button'
-import { effectiveAtLeast } from '@/lib/types'
+import { effectiveAtLeast, isConfirmedReader } from '@/lib/types'
 import { toast } from 'sonner'
 import { flush, queueSave, serializeField } from '@/lib/saveQueue'
 import { SaveIndicator } from './SaveIndicator'
@@ -169,7 +170,7 @@ export function PageView({
   onPageCreated,
   pages = [],
   onSelectPage,
-  readOnly = false,
+  readOnly: readOnlyProp = false,
   blockId,
 }: PageViewProps) {
   const { t } = useTranslation(['editor', 'common', 'linkedViews'])
@@ -199,6 +200,8 @@ export function PageView({
   const [shareOpen, setShareOpen] = useState(false)
   const effectiveRole = useEffectiveRole(id ?? null)
   const canShare = effectiveAtLeast(effectiveRole, 'admin')
+  const reader = isConfirmedReader(effectiveRole)
+  const readOnly = readOnlyProp || reader
   const [historyOpen, setHistoryOpen] = useState(false)
   const canRestore = !readOnly && effectiveAtLeast(effectiveRole, 'editor')
 
@@ -561,6 +564,7 @@ export function PageView({
         <PageCover
           pageId={page.id}
           cover={blockCover(page)}
+          readOnly={readOnly}
           onChange={(newCover) => {
             if (!id) return
             updateBlock(id, { cover: newCover ?? '' })
@@ -574,25 +578,32 @@ export function PageView({
           }}
         />
         <div className="mb-2 mt-4 flex items-center justify-between">
-          <PageIcon
-            icon={blockIcon(page)}
-            size="lg"
-            ariaLabel={t('pageView.setIcon')}
-            onChange={(newIcon) => {
-              if (!id) return
-              updateBlock(id, { icon: newIcon ?? '' })
-                .then((updated) => {
-                  setPage(updated)
-                  onPageUpdated?.(updated)
-                })
-                .catch(() => {
-                  toast.error(t('pageView.iconFailed'), { duration: Infinity })
-                })
-            }}
-          />
+          {readOnly ? (
+            <span className="p-1 text-5xl leading-none" aria-hidden="true">
+              {blockIcon(page)}
+            </span>
+          ) : (
+            <PageIcon
+              icon={blockIcon(page)}
+              size="lg"
+              ariaLabel={t('pageView.setIcon')}
+              onChange={(newIcon) => {
+                if (!id) return
+                updateBlock(id, { icon: newIcon ?? '' })
+                  .then((updated) => {
+                    setPage(updated)
+                    onPageUpdated?.(updated)
+                  })
+                  .catch(() => {
+                    toast.error(t('pageView.iconFailed'), { duration: Infinity })
+                  })
+              }}
+            />
+          )}
           <div className="flex items-center gap-1">
             <VaultVersionMarker blockId={page.id} className="mr-1" />
             {!readOnly && <SaveIndicator />}
+            {reader && !readOnlyProp && <ReadOnlyBadge />}
             {canShare && id && (
               <Button
                 variant="ghost"
@@ -605,12 +616,13 @@ export function PageView({
             )}
             <PageMenu
               title={title || t('common:untitled')}
+              readOnly={readOnly}
               onExportMarkdown={() => editorRef.current?.serializeMarkdown() ?? ''}
               onExportHtml={() => editorRef.current?.serializeHtml() ?? ''}
-              onImportMarkdown={(md) => void editorRef.current?.replaceWithMarkdown(md)}
-              onImportHtml={(html) => void editorRef.current?.replaceWithHtml(html)}
+              onImportMarkdown={(md) => editorRef.current?.replaceWithMarkdown(md)}
+              onImportHtml={(html) => editorRef.current?.replaceWithHtml(html)}
               pageWidth={readOnly ? undefined : pageWidth}
-              onOpenHistory={readOnly ? undefined : () => setHistoryOpen(true)}
+              onOpenHistory={readOnlyProp ? undefined : () => setHistoryOpen(true)}
               onPageWidthChange={(width) => {
                 if (!id) return
                 updateBlock(id, { pageWidth: width })
@@ -633,7 +645,7 @@ export function PageView({
             objectKindLabel="page"
           />
         )}
-        {!readOnly && historyOpen && (
+        {!readOnlyProp && historyOpen && (
           <PageHistoryDialog
             open={historyOpen}
             onOpenChange={setHistoryOpen}
@@ -668,6 +680,7 @@ export function PageView({
               onPageUpdated?.(updated)
             }}
             onParentUpdated={setParentCollection}
+            readOnly={readOnly}
           />
         )}
         {/* The editor's side padding hosts the drag handle and the
@@ -675,7 +688,9 @@ export function PageView({
          *  the page gutter so the text lines up with the title. */}
         <div className="-mx-4 mt-6 min-h-[200px] md:-mx-16">
           <PlateEditor
-            key={id}
+            // Remounted when the reader's role arrives: a live session
+            // opened meanwhile is for editors only.
+            key={`${id}-${readOnly}`}
             ref={editorRef}
             pageId={id!}
             readOnly={readOnly}
