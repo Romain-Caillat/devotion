@@ -1,0 +1,15 @@
+# Known vulnerabilities accepted for now, read by `cargo audit`
+# (.github/workflows/audit.yml). Each line says why it cannot hurt here;
+# remove it as soon as the package can be updated.
+[advisories]
+ignore = [
+    # rsa: only in Cargo.lock, through sqlx's MySQL driver. Never compiled.
+    "RUSTSEC-2023-0071",
+    # curve25519-dalek, through `age`: backups are sealed with a passphrase
+    # (scrypt), never with an X25519 key. Waits for a new `age`.
+    "RUSTSEC-2026-0620",
+    # libsqlite3-sys, in the installed app's vault: it opens only the file
+    # the app itself wrote. The version is tied to sqlx 0.8 (one `sqlite3`
+    # per workspace, see src-tauri/Cargo.toml).
+    "RUSTSEC-2026-0459",
+]

@@ -53,6 +53,7 @@
     "BACKUP_NOT_CONFIGURED": "Backups are not set up on the server.",
     "BACKUP_DISK_FULL": "Not enough room on the backup disk: {{neededMb, number}} MB needed, {{freeMb, number}} MB free.",
     "BACKUP_DUMP_FAILED": "Copying the database failed (see the server logs).",
+    "BACKUP_CHECK_FAILED": "The backup was written but could not be read back, so it was not kept (see the server logs).",
     "BACKUP_WRITE_FAILED": "Writing the archive failed (see the server logs).",
     "LAST_KEY_COPY": "This is the last way to open your protected fields. Add another passkey or the recovery card before removing this one.",
     "KEY_ID_MISMATCH": "This copy does not match your current key. Nothing changed; unlock your protected fields and try again.",

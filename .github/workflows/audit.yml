@@ -1,0 +1,51 @@
+name: Dependency audit
+
+# Known vulnerabilities in the packages Devotion ships. Apart from CI on
+# purpose: a flaw published overnight must not block an unrelated change.
+# The weekly run is the one that finds it, and GitHub mails its failure.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  pull_request:
+    branches: [main]
+    paths:
+      - "**/Cargo.lock"
+      - "**/bun.lock"
+      - .cargo/audit.toml
+      - .github/workflows/audit.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    name: Rust packages (cargo audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+
+      # Accepted ones, each with its reason: .cargo/audit.toml.
+      - run: cargo audit
+
+  javascript:
+    name: JavaScript packages (bun audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.11
+
+      - name: Front end
+        working-directory: front
+        run: bun audit --audit-level=moderate
+
+      - if: ${{ !cancelled() }}
+        name: Root scripts
+        run: bun audit --audit-level=moderate

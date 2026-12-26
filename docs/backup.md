@@ -41,6 +41,11 @@ and the failure shows in the sidebar. Archives are written under a
 temporary name and renamed at the end, so a crash never leaves a
 truncated archive that looks valid.
 
+Every archive is read back before it counts: decrypted to the last byte,
+and its database read in full by `pg_restore`. One that fails is thrown
+away, the older ones are kept, and the sidebar turns red. This does not
+replace a real restore on another machine, worth trying once a year.
+
 ## Back up now
 
 ```bash

@@ -55,6 +55,7 @@
     "BACKUP_NOT_CONFIGURED": "Les sauvegardes ne sont pas configurées sur le serveur.",
     "BACKUP_DISK_FULL": "Pas assez de place sur le disque des sauvegardes : {{neededMb, number}} Mo nécessaires, {{freeMb, number}} Mo libres.",
     "BACKUP_DUMP_FAILED": "La copie de la base de données a échoué (voir les journaux du serveur).",
+    "BACKUP_CHECK_FAILED": "La sauvegarde a été écrite mais n'a pas pu être relue : elle n'est pas gardée (voir les journaux du serveur).",
     "BACKUP_WRITE_FAILED": "L'écriture de l'archive a échoué (voir les journaux du serveur).",
     "LAST_KEY_COPY": "C'est la dernière façon d'ouvrir vos champs protégés. Ajoutez une autre clé d'accès ou la carte de récupération avant de retirer celle-ci.",
     "KEY_ID_MISMATCH": "Cette copie ne correspond pas à votre clé actuelle. Rien n'a changé ; rouvrez vos champs protégés puis réessayez.",
