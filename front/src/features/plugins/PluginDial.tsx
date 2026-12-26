@@ -10,7 +10,9 @@ type Gesture =
   | { kind: 'tap' }
   | { kind: 'swipe'; value: 'left' | 'right' | 'up' | 'down' }
 
-const NOTCH = 15 // degrees
+const NOTCH = 15 // degrees, for a ring without a level
+const SWEEP = 270 // degrees from 0 to full, open at the bottom
+const SETTLE_MS = 700 // for the plugin to tell the new level, once let go
 const MAX_TURN = 20 // notches in one message
 const SEND_MS = 150 // pause between two messages, turns add up meanwhile
 const SCREEN = 0.74 // the screen's share of the diameter; the ring is around it
@@ -31,8 +33,15 @@ const KEYS: Record<string, Gesture> = {
   ' ': { kind: 'tap' },
 }
 
+/** `at`: where the ring is; `sent`: the level the messages so far add up to. */
+interface Scale {
+  at: number
+  sent: number
+  step: number
+}
+
 type Grip =
-  | { on: 'ring'; pointer: number; angle: number; rest: number }
+  | { on: 'ring'; pointer: number; angle: number; rest: number; scale: Scale | null }
   | { on: 'screen'; pointer: number; x: number; y: number; at: number }
 
 /** Where the pointer is from the centre, 1 being the edge. */
@@ -66,7 +75,7 @@ function useGestures(send: (gesture: Gesture) => Promise<void>) {
     }
     busy.current = false
   }
-  return (gesture: Gesture) => {
+  const gesture = (gesture: Gesture) => {
     const last = waiting.current.at(-1)
     if (gesture.kind === 'turn' && last?.kind === 'turn') {
       const value = Math.max(-MAX_TURN, Math.min(MAX_TURN, last.value + gesture.value))
@@ -76,24 +85,52 @@ function useGestures(send: (gesture: Gesture) => Promise<void>) {
     }
     void flush()
   }
+  return { gesture, busy }
+}
+
+const fraction = (v: number) => Math.max(0, Math.min(1, v))
+const toDegrees = (level: number) => (level - 0.5) * SWEEP
+
+/** Notches to send for the ring's new place. Pushed to an end, it goes all
+ *  the way there, whatever part of a notch is left. Elsewhere it takes the
+ *  nearest one, a little late: held between two, it does not flicker. */
+function notchesTo(scale: Scale): number {
+  const steps = (scale.at - scale.sent) / scale.step
+  const whole = scale.at === 0 || scale.at === 1 ? Math.ceil(Math.abs(steps) - 1e-6) : Math.floor(Math.abs(steps) + 0.4)
+  return whole === 0 ? 0 : Math.sign(steps) * whole
 }
 
 /** A round screen in a ring that turns: handled like the real thing, with a
- *  finger, a mouse or the keyboard. The ring follows the finger at once; the
- *  screen shows what the plugin answers. */
+ *  finger, a mouse or the keyboard. Held, the ring follows the finger; let go,
+ *  it points at the level the plugin tells, in line with the screen's arc. */
 export function PluginDial({ part, run }: { part: Extract<PluginPart, { type: 'dial' }>; run: RunAction }) {
   const { t, i18n } = useTranslation('plugins')
   const hint = useId()
   const grip = useRef<Grip | null>(null)
-  const [held, setHeld] = useState<Grip['on'] | null>(null)
+  const [held, setHeld] = useState(false)
   const [turned, setTurned] = useState(0)
-  const [slide, setSlide] = useState({ x: 0, y: 0 })
-  const gesture = useGestures((value) => run(part.action, part.key, value))
+  /** The ring is where the plugin says, not where a finger just put it. */
+  const [follows, setFollows] = useState(true)
+  const settling = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(settling.current), [])
+  const { gesture, busy } = useGestures((value) => run(part.action, part.key, value))
+
+  // Without a level the ring stays where it was left.
+  if (follows && part.scale && turned !== toDegrees(part.scale.level)) setTurned(toDegrees(part.scale.level))
+
+  const settle = () => {
+    window.clearTimeout(settling.current)
+    settling.current = window.setTimeout(() => {
+      if (busy.current) settle()
+      else if (grip.current?.on !== 'ring') setFollows(true)
+    }, SETTLE_MS)
+  }
+  const spin = (by: number) => setTurned((d) => ((d + by + 540) % 360) - 180)
 
   const release = () => {
+    if (grip.current?.on === 'ring') settle()
     grip.current = null
-    setHeld(null)
-    setSlide({ x: 0, y: 0 })
+    setHeld(false)
   }
 
   const down = (e: React.PointerEvent<HTMLElement>) => {
@@ -102,28 +139,44 @@ export function PluginDial({ part, run }: { part: Extract<PluginPart, { type: 'd
     e.currentTarget.setPointerCapture?.(e.pointerId)
     grip.current =
       far > SCREEN
-        ? { on: 'ring', pointer: e.pointerId, angle, rest: 0 }
+        ? {
+            on: 'ring',
+            pointer: e.pointerId,
+            angle,
+            rest: 0,
+            // Caught again before it settled, it goes on from where it is.
+            scale: part.scale && {
+              at: fraction(follows ? part.scale.level : turned / SWEEP + 0.5),
+              sent: fraction(follows ? part.scale.level : turned / SWEEP + 0.5),
+              step: part.scale.step,
+            },
+          }
         : { on: 'screen', pointer: e.pointerId, x: e.clientX, y: e.clientY, at: e.timeStamp }
-    setHeld(grip.current.on)
+    if (grip.current.on === 'screen') return
+    setHeld(true)
+    setFollows(false)
   }
 
   const move = (e: React.PointerEvent<HTMLElement>) => {
     const g = grip.current
-    if (!g || g.pointer !== e.pointerId) return
-    const { size, angle } = place(e)
-    if (g.on === 'screen') {
-      const pull = (d: number) => Math.max(-0.08, Math.min(0.08, (d / size) * 0.4)) * size
-      setSlide({ x: pull(e.clientX - g.x), y: pull(e.clientY - g.y) })
-      return
-    }
+    if (g?.on !== 'ring' || g.pointer !== e.pointerId) return
+    const { angle } = place(e)
     // The short way round, also across the left side where the angle jumps.
     const by = ((angle - g.angle + 540) % 360) - 180
     g.angle = angle
-    g.rest += by
-    setTurned((d) => d + by)
-    const notches = Math.trunc(g.rest / NOTCH)
+    let notches: number
+    if (g.scale) {
+      g.scale.at = fraction(g.scale.at + by / SWEEP)
+      setTurned(toDegrees(g.scale.at))
+      notches = notchesTo(g.scale)
+      g.scale.sent = fraction(g.scale.sent + notches * g.scale.step)
+    } else {
+      g.rest += by
+      spin(by)
+      notches = Math.trunc(g.rest / NOTCH)
+      g.rest -= notches * NOTCH
+    }
     if (notches === 0) return
-    g.rest -= notches * NOTCH
     navigator.vibrate?.(8)
     gesture({ kind: 'turn', value: notches })
   }
@@ -160,39 +213,37 @@ export function PluginDial({ part, run }: { part: Extract<PluginPart, { type: 'd
           const known = KEYS[e.key]
           if (!known || e.ctrlKey || e.metaKey || e.altKey) return
           e.preventDefault()
-          if (known.kind === 'turn') setTurned((d) => d + known.value * NOTCH)
+          // With a level, the ring moves when the plugin tells the new one.
+          if (known.kind === 'turn' && !part.scale) spin(known.value * NOTCH)
           gesture(known)
         }}
         className={cn(
           'relative aspect-square w-[min(100cqw,100cqh,28rem)] shrink-0 touch-none rounded-full select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 [-webkit-touch-callout:none]',
-          held === 'ring' ? 'cursor-grabbing' : 'cursor-grab',
+          held ? 'cursor-grabbing' : 'cursor-grab',
         )}
       >
         {/* Square, unlike the disc: it must not catch a finger in the corners. */}
         <svg viewBox="-100 -100 200 200" aria-hidden className="pointer-events-none absolute inset-0 size-full">
           <circle r="100" className="fill-neutral-800" />
-          <g transform={`rotate(${turned})`}>
-            {/* The grip: one groove every 5 degrees, and a mark to see it turn. */}
+          <g
+            style={{ transform: `rotate(${turned}deg)` }}
+            className={cn(follows && 'transition-transform duration-200 motion-reduce:transition-none')}
+          >
+            {/* The grip: one groove every 5 degrees, and a mark that points at the level. */}
             <circle
               r="95"
               fill="none"
               strokeWidth="10"
               pathLength="72"
               strokeDasharray="0.45 0.55"
-              className={cn('transition-colors', held === 'ring' ? 'stroke-neutral-500' : 'stroke-neutral-600')}
+              className={cn('transition-colors', held ? 'stroke-neutral-500' : 'stroke-neutral-600')}
             />
             <line y1="-86" y2="-79" strokeWidth="3" strokeLinecap="round" className="stroke-neutral-300" />
           </g>
           <circle r="76" className="fill-black stroke-neutral-900" strokeWidth="2" />
         </svg>
         <div className="absolute inset-[13%] cursor-pointer overflow-hidden rounded-full">
-          <img
-            src={part.src}
-            alt={pluginText(part.alt, i18n.language)}
-            draggable={false}
-            style={{ transform: `translate(${slide.x}px, ${slide.y}px)` }}
-            className={cn('size-full', held !== 'screen' && 'transition-transform motion-reduce:transition-none')}
-          />
+          <img src={part.src} alt={pluginText(part.alt, i18n.language)} draggable={false} className="size-full" />
         </div>
         <span id={hint} className="sr-only">
           {t('dial.hint')}
