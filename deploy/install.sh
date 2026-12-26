@@ -97,9 +97,11 @@ echo "Building Devotion (the first build takes several minutes)…"
 docker compose build
 
 # The server runs as an unprivileged user (uid 10001): hand it the
-# upload volume and the backup folder. Harmless when already done.
+# upload volume and the backup folder. Harmless when already done. The
+# service runs without any capability: chown gets the two it needs.
 echo "Giving the server its upload and backup folders…"
-if ! docker compose run --rm --no-deps --user root --entrypoint chown server \
+if ! docker compose run --rm --no-deps --user root --cap-add CHOWN \
+    --cap-add DAC_OVERRIDE --entrypoint chown server \
     -R 10001:10001 /data/uploads /backups; then
   echo "Could not hand the backup folder to the server (a network share" >&2
   echo "may refuse it). Make it writable by uid 10001, see docs/install.md," >&2

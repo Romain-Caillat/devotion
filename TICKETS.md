@@ -31,7 +31,7 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 | `capture` | 9 | Photo, voix, mail (lecture, recherche, lu/non lu, envoi) : la saisie sans saisie |
 | `intelligence` | 15 | Questions, assistant qui agit dans l'espace, agents extérieurs (MCP) depuis tous les appareils, partage page par page avec Claude et son activité, dépôt d'une réflexion, plafond de dépense, cache des modèles, automatisations |
 | `alerts` | 5 | Notifications proactives et briefing quotidien |
-| `platform` | 7 | Applis natives (plus tard), hors-ligne, mobile (fin), menus, signalement, démarrage avec la machine, tests instables |
+| `platform` | 8 | Applis natives (plus tard), hors-ligne, mobile (fin), menus, signalement, démarrage avec la machine, tests instables |
 | `plugins` | 8 | Services outside Devotion that bring panels and actions; the desk knob first |
 
 ---
@@ -2679,6 +2679,30 @@ utilisable, sans réglage.
 ---
 
 ## Épic `platform`
+
+### `platform/harden-containers` · doing
+
+**Why** — If one part of Devotion is broken into, it must not hand over
+the rest. Until now the three containers shared one network and kept
+Docker's default rights: the web service, the only one reachable from
+outside, could talk to the database.
+
+**Scope** — `docker-compose.yml` and what depends on it: the database on
+its own network without internet, reachable by the server only; every
+capability dropped but the few each service needs; no way to gain new
+ones; a read-only system for the server and the database. The web
+service stays writable: its start script writes the TLS choice.
+
+**Done when** — On a throwaway stack: first install, sign-in, upload,
+import, export, backup and restore work; the web container cannot reach
+the database; the database has no way out. Then the same stack runs in
+production.
+
+**Risks** — Merging deploys to production. A certificate key that does
+not belong to root can no longer be read by the web service
+(`docs/install.md`, "What runs where").
+
+**Origin** — Owner, 26 Dec 2026.
 
 ### `platform/ship-native-apps` · todo · plus tard
 
