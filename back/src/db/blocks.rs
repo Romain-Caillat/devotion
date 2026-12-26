@@ -166,9 +166,9 @@ pub async fn soft_delete_block(pool: &PgPool, id: Uuid) -> Result<(), AppError> 
         -- `UNION`, not `UNION ALL`: dedup on the recursive term is the
         -- safety belt that makes a future parent-cycle bug terminate
         -- instead of spinning forever while this write transaction holds
-        -- locks on the subtree (see MEMORY, "Depth and volume caps are
-        -- safety belts"). `id` is the primary key, so dedup can never
-        -- drop a row we still need.
+        -- locks on the subtree (see
+        -- docs/platform/server/safety-caps.md). `id` is the primary key,
+        -- so dedup can never drop a row we still need.
         WITH RECURSIVE descendants AS (
             SELECT id FROM blocks WHERE parent_id = $1 AND alive = true
 
@@ -319,9 +319,9 @@ pub async fn is_descendant(
 /// block) deleted from the sidebar was gone from both surfaces — merely
 /// invisible while its entries stayed alive before the trash cascade
 /// landed, irrecoverable data loss after it, since the cascade takes the
-/// entries down too. Widening the filter is the fix MEMORY prescribes
-/// ("never add parallel storage for a new kind, widen the
-/// `type IN (...)` filter instead"), and it satisfies contract point 1:
+/// entries down too. Widening the filter is the fix
+/// docs/platform/server/block-storage.md prescribes ("never add
+/// parallel storage for a new kind, widen the `type IN (...)` filter instead"), and it satisfies contract point 1:
 /// `parent_id` is the single source of truth read by the sidebar *and*
 /// the trash.
 /// One batch of the trash, most recently trashed first, ordered by
@@ -403,8 +403,8 @@ pub async fn restore_block(
 /// every id that was actually removed (root first) so the caller can drop
 /// the matching permission tuples, share tokens and in-memory graph edges
 /// — there is no FK from `permissions` / `share_tokens` to `blocks`, so
-/// nothing cascades for free (see MEMORY, "No foreign keys on
-/// `object_id`").
+/// nothing cascades for free (see
+/// docs/platform/access/permission-upkeep.md).
 ///
 /// The subtree sweep exists because of the trash cascade: a descendant
 /// swept in by `soft_delete_block(id)` is `alive = false` with
@@ -772,7 +772,7 @@ pub async fn list_children_pages_with_value_in(
 
 /// Whether `parent_id` has at least one alive direct child of the given
 /// wire type. Takes the type as a canonical wire string so this stays
-/// kind-agnostic (MEMORY, "Wire strings vs enums"); the caller owns the
+/// kind-agnostic (docs/platform/server/block-storage.md); the caller owns the
 /// enum ↔ wire mapping and the meaning of the answer.
 pub async fn has_alive_child_of_type(
     pool: &PgPool,

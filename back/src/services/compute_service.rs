@@ -1230,7 +1230,8 @@ fn decimal_value(d: Decimal) -> Value {
 }
 
 /// Collapse `values` with `f`. Sums and averages are exact decimals, so
-/// a budget of cents adds up to the cent (MEMORY: IEEE-754 sums).
+/// a budget of cents adds up to the cent (see
+/// docs/platform/server/computed-columns.md).
 pub fn aggregate<'a>(values: impl Iterator<Item = Option<&'a Value>>, f: Aggregate) -> Value {
     let values: Vec<Option<&Value>> = values.collect();
     match f {

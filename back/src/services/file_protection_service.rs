@@ -49,9 +49,9 @@
 //!   goes.
 //! - **The new file is the caller's own fresh upload**: encrypted,
 //!   uploaded by the caller, attached in no other live block. A raw file id
-//!   in a request is what MEMORY's "a document is confirmed by its capture
-//!   id" forbids taking blindly: without these checks anyone could put
-//!   someone else's upload in their page, then get it signed.
+//!   in a request is what "a document is confirmed by its capture id"
+//!   (docs/platform/assistant/model-engine.md) forbids taking blindly:
+//!   without these checks anyone could put someone else's upload in their page, then get it signed.
 //!
 //! Backups taken before keep the readable copy until they expire.
 

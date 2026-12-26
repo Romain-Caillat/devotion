@@ -4,7 +4,7 @@
 //!
 //! Only data lives here. Refusals and failures are never translated on
 //! the server: they carry a code and the interface says them (see
-//! MEMORY.md, "Error codes"). A title the server has nothing to say
+//! docs/platform/server/error-codes.md). A title the server has nothing to say
 //! about stays empty, and each reader's interface shows its own
 //! "Untitled".
 
