@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { DashboardGrid } from './DashboardGrid'
 import type { Block, WidgetLayoutEntry } from '@/lib/types'
@@ -199,7 +199,7 @@ describe('DashboardGrid (Story 3.1 + 3.2 — empty + populated grid)', () => {
     expect(screen.getAllByRole('region')).toHaveLength(2)
   })
 
-  it('falls back to "Unknown source" while a dataSourceId is still resolving', () => {
+  it('says it is loading while a dataSourceId is still resolving', () => {
     const entries: WidgetLayoutEntry[] = [
       {
         id: 'w-3',
@@ -223,8 +223,9 @@ describe('DashboardGrid (Story 3.1 + 3.2 — empty + populated grid)', () => {
       ),
     )
     expect(
-      screen.getByRole('region', { name: /metrics of unknown source/i }),
+      screen.getByRole('region', { name: /metrics of loading/i }),
     ).toBeInTheDocument()
+    expect(screen.queryByText(/database not found/i)).toBeNull()
   })
 
   // ---- Story 3.3 — per-type span mapping ----
@@ -507,11 +508,11 @@ describe('DashboardGrid (Story 3.1 + 3.2 — empty + populated grid)', () => {
         ),
       )
       // Wall mode turns every widget's header menu off: no header is
-      // focusable and a right-click opens nothing.
-      const headers = screen.getAllByText('Metrics').map((el) => el.closest('header')!)
+      // has a button and a right-click opens nothing.
+      const headers = screen.getAllByText('Tasks').map((el) => el.closest('header')!)
       expect(headers).toHaveLength(2)
       for (const header of headers) {
-        expect(header).not.toHaveAttribute('tabindex')
+        expect(within(header).queryByRole('button')).toBeNull()
         fireEvent.contextMenu(header)
       }
       expect(screen.queryByRole('menuitem')).toBeNull()

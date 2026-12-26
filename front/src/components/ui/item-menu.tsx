@@ -23,7 +23,9 @@ import {
  *
  * Never a "..." button on the item, and never a hover-only control.
  * The page header menu is the exception: the title is editable text,
- * where a custom right-click would take the native text menu away.
+ * where a custom right-click would take the native text menu away. A
+ * dashboard widget's header is the other one: nothing else on it hints at
+ * the menu, which holds the only way to set the widget up.
  *
  * A long press on a DRAG grip means "drag", not "menu": the grip stops
  * `touchstart` and `contextmenu` from reaching the trigger (see the

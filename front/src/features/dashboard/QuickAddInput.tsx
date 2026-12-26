@@ -89,7 +89,7 @@ export function QuickAddInput({
     <div className="flex flex-col gap-1">
       <input
         type="text"
-        className={`w-full rounded border border-input bg-background px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-60${wallMode ? ' min-h-[66px]' : ''}`}
+        className={`w-full rounded border border-input bg-background px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-60 pointer-coarse:min-h-11${wallMode ? ' min-h-[66px]' : ''}`}
         value={draft}
         placeholder={placeholder}
         aria-label={ariaLabel ?? placeholder}

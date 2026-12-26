@@ -46,7 +46,8 @@ interface CalendarGridProps {
    * to `new Date()`.
    */
   today?: Date
-  onCellClick: (date: Date) => void
+  /** Creates an entry on that day. Omitted: the grid only shows. */
+  onCellClick?: (date: Date) => void
   onChipClick: (entryId: string) => void
   /**
    * PageUp / PageDown navigation: PageUp jumps to the previous month,
@@ -257,7 +258,7 @@ export function CalendarGrid({
         // Activating a cell creates an entry on that day, chips or not:
         // this is the keyboard path to the "+" button, which stays out
         // of the tab order. Enter on a chip is stopped by the chip.
-        onCellClick(date)
+        onCellClick?.(date)
         break
     }
   }
@@ -339,12 +340,13 @@ export function CalendarGrid({
                     // Only fire create-on-empty if the click landed on
                     // the cell itself, not on a nested chip / popover.
                     if (e.target !== e.currentTarget) return
-                    if (dayEntries.length === 0) onCellClick(date)
+                    if (dayEntries.length === 0) onCellClick?.(date)
                   }}
                   onFocus={() => setFocusedKey(key)}
                   onKeyDown={handleCellKeyDown(date)}
                   className={[
-                    'group relative flex flex-col items-stretch gap-1 border-b border-r border-border text-left cursor-pointer transition-colors',
+                    'group relative flex flex-col items-stretch gap-1 border-b border-r border-border text-left transition-colors',
+                    onCellClick ? 'cursor-pointer' : '',
                     isCompact
                       ? 'min-h-[44px] p-1'
                       : 'min-h-[112px] p-1.5',
@@ -375,20 +377,22 @@ export function CalendarGrid({
                     >
                       {date.getUTCDate()}
                     </span>
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        onCellClick(date)
-                      }}
-                      aria-label={t('calendar.grid.addEntryOn', {
-                        date: formatUtcDate(date, 'd MMMM yyyy'),
-                      })}
-                      className="flex h-5 w-5 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground focus:opacity-100 focus:outline-none focus:ring-1 focus:ring-ring group-hover:opacity-100 pointer-coarse:opacity-100"
-                    >
-                      <Plus className="h-3.5 w-3.5" aria-hidden />
-                    </button>
+                    {onCellClick && (
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          onCellClick(date)
+                        }}
+                        aria-label={t('calendar.grid.addEntryOn', {
+                          date: formatUtcDate(date, 'd MMMM yyyy'),
+                        })}
+                        className="flex h-5 w-5 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground focus:opacity-100 focus:outline-none focus:ring-1 focus:ring-ring group-hover:opacity-100 pointer-coarse:opacity-100"
+                      >
+                        <Plus className="h-3.5 w-3.5" aria-hidden />
+                      </button>
+                    )}
                   </div>
 
                   <div

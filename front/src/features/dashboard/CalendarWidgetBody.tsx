@@ -1,25 +1,27 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
-import { listFilteredCollectionEntries, patchWidget } from '@/lib/api'
-import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
-import {
-  emptyViewConfig,
-  parseCalendarConfig,
-  type Block,
-  type Property,
-  type WidgetLayoutEntry,
-} from '@/lib/types'
+import { useIsMobile } from '@/hooks/use-is-mobile'
+import { patchWidget } from '@/lib/api'
+import { parseCalendarConfig, type Block, type Property, type WidgetLayoutEntry } from '@/lib/types'
 import { apiErrorMessage } from '@/lib/errorMessages'
+import { formatTime } from '@/lib/format'
+import { blockTitle, cn } from '@/lib/utils'
 import { CalendarGrid } from '@/features/database/CalendarGrid'
 import { parseSchema } from '@/features/database/schema'
 import {
   formatUtcDate,
+  formatUtcDayKey,
+  timedInstant,
+  utcAddDays,
   utcAddMonths,
-  utcStartOfCurrentMonth,
 } from '@/features/database/calendarDate'
+import { clearValue, dayKeyOf, formatDayKey } from './entryValues'
+import { useSourceEntries } from './useSourceEntries'
+import { useToday } from './useToday'
+import { DatabaseGone, LoadFailed, StaleNote } from './WidgetNotices'
 
 interface CalendarWidgetBodyProps {
   entry: WidgetLayoutEntry
@@ -51,8 +53,8 @@ interface CalendarWidgetBodyProps {
  *     picker; user choice triggers `patchWidget(dashboardId, entryId,
  *     { config: { dateProperty } })`.
  *
- * Renders the existing 2.6 `<CalendarGrid>` with `density="compact"`
- * (added in Story 3.3 — no fork). Drag-to-reschedule is intentionally
+ * With room, renders `<CalendarGrid>` with `density="compact"`; small or on
+ * a phone, lists what comes next instead. Drag-to-reschedule is intentionally
  * NOT wired here; see Out of Scope §"drag-to-reschedule on widget".
  */
 function CalendarWidgetBodyImpl({
@@ -65,23 +67,13 @@ function CalendarWidgetBodyImpl({
 }: CalendarWidgetBodyProps) {
   const { t } = useTranslation(['dashboard', 'common'])
   const navigate = useNavigate()
-  const [entries, setEntries] = useState<Block[] | null>(null)
-  // The server's translated wording for a failure, '' when none is
-  // known (the generic text is picked at render, in the current language).
-  const [error, setError] = useState<string | null>(null)
-  const [currentMonth, setCurrentMonth] = useState<Date>(() => utcStartOfCurrentMonth())
+  const isMobile = useIsMobile()
+  const today = useToday()
+  // Months away from this one, so a screen left on follows the calendar.
+  const [monthOffset, setMonthOffset] = useState(0)
   const [picking, setPicking] = useState(false)
-  const refetchSeq = useRef(0)
-  const mountedRef = useRef(true)
+  const [pickError, setPickError] = useState<string | null>(null)
 
-  useEffect(() => {
-    mountedRef.current = true
-    return () => {
-      mountedRef.current = false
-    }
-  }, [])
-
-  const sourceId = entry.dataSourceId
   const cfg = useMemo(() => parseCalendarConfig(entry.config), [entry.config])
 
   // Resolve the schema + the candidate Date columns from the source.
@@ -102,43 +94,9 @@ function CalendarWidgetBodyImpl({
     return dateProperties.find((p) => p.name.toLowerCase() === lower) ?? null
   }, [cfg.dateProperty, dateProperties])
 
-  const refetchEntries = useCallback(async () => {
-    if (!sourceId) return
-    const seq = ++refetchSeq.current
-    try {
-      const list = await listFilteredCollectionEntries(sourceId, emptyViewConfig())
-      if (!mountedRef.current || seq !== refetchSeq.current) return
-      setEntries(list)
-      setError(null)
-    } catch (err) {
-      if (!mountedRef.current || seq !== refetchSeq.current) return
-      setError(apiErrorMessage(err, 'dashboard') ?? '')
-    }
-  }, [sourceId])
-
-  const dataSourceAlive = dataSource !== null
-  // Skip the fetch when there is no resolvable date axis — either the
-  // source has zero Date columns (empty-state CTA below) or the user
-  // hasn't picked one yet (multi-Date picker below). No round-trip
-  // burned on a state that wouldn't render entries anyway.
-  const hasResolvableDateAxis = dateAxisProperty !== null
-  useEffect(() => {
-    if (!sourceId || !dataSourceAlive || !hasResolvableDateAxis) return
-    setEntries(null)
-    setError(null)
-    void refetchEntries()
-  }, [sourceId, dataSourceAlive, hasResolvableDateAxis, refetchEntries])
-
-  useBlockChangeSubscription(
-    useCallback(
-      (event) => {
-        if (!sourceId) return
-        if (event.collectionId !== sourceId) return
-        if (event.blockType !== 'page') return
-        void refetchEntries()
-      },
-      [sourceId, refetchEntries],
-    ),
+  // Nothing to read until a date column is known.
+  const { entries, error, refetch } = useSourceEntries(
+    dataSource && dateAxisProperty ? entry.dataSourceId : null,
   )
 
   const handleChipClick = useCallback(
@@ -163,7 +121,7 @@ function CalendarWidgetBodyImpl({
         })
         onPatched?.(updated)
       } catch (err) {
-        setError(apiErrorMessage(err, 'dashboard') ?? t('calendar.setColumnFailed'))
+        setPickError(apiErrorMessage(err, 'dashboard') ?? t('calendar.setColumnFailed'))
       } finally {
         setPicking(false)
       }
@@ -172,13 +130,7 @@ function CalendarWidgetBodyImpl({
   )
 
   // ---- Soft-deleted source guard ----
-  if (!dataSource) {
-    return (
-      <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-xs text-muted-foreground">
-        <p>{t('widget.databaseNotFound')}</p>
-      </div>
-    )
-  }
+  if (!dataSource) return <DatabaseGone />
 
   // ---- Date-axis empty state (zero Date columns) ----
   if (dateProperties.length === 0) {
@@ -228,90 +180,144 @@ function CalendarWidgetBodyImpl({
             </li>
           ))}
         </ul>
-        {error !== null && (
+        {pickError !== null && (
           <p role="alert" className="text-destructive">
-            {error || t('widget.loadEntriesFailed')}
+            {pickError}
           </p>
         )}
       </div>
     )
   }
 
-  // ---- Loading ----
-  if (entries === null && error === null) {
-    return (
+  if (entries === null) {
+    return error === null ? (
       <div className="flex h-full flex-col gap-2">
         <Skeleton className="h-6 w-2/3" />
-        <Skeleton className="h-40 w-full" />
+        <Skeleton className="min-h-0 flex-1" />
       </div>
+    ) : (
+      <LoadFailed message={error || t('widget.loadEntriesFailed')} onRetry={() => void refetch()} />
     )
   }
+  const stale = error !== null && <StaleNote onRetry={() => void refetch()} />
 
-  // ---- Error ----
-  if (error !== null) {
+  // A month needs room: anything smaller lists what comes next.
+  if (isMobile || entry.w === 1 || entry.h <= 2) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-1 text-center text-xs">
-        <p role="alert" className="text-destructive">
-          {error || t('widget.loadEntriesFailed')}
-        </p>
-        <button
-          type="button"
-          onClick={() => void refetchEntries()}
-          className="rounded border border-input px-2 py-0.5 hover:bg-muted"
-        >
-          {t('common:actions.retry')}
-        </button>
+      <div className="flex h-full flex-col gap-1 overflow-hidden">
+        <Upcoming entries={entries} column={dateAxisProperty} today={today} onOpen={handleChipClick} />
+        {stale}
       </div>
     )
   }
 
-  // ---- Calendar grid ----
+  const currentMonth = utcAddMonths(new Date(`${today}T00:00:00Z`), monthOffset)
   const monthLabel = formatUtcDate(currentMonth, 'LLLL yyyy')
-  // Functional setState — guards against stale closures on rapid double-
-  // clicks of the prev/next buttons (React batches and the closure-read
-  // `currentMonth` would otherwise stay frozen between renders → only
-  // one of the two clicks would actually advance the month).
-  const stepMonth = (delta: number) =>
-    setCurrentMonth((prev) => utcAddMonths(prev, delta))
+  const stepMonth = (delta: number) => setMonthOffset((prev) => prev + delta)
+  const arrow =
+    'flex size-8 items-center justify-center rounded-md hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-11'
 
   return (
     <div className="flex h-full flex-col gap-1 overflow-hidden">
-      <div className="flex items-center justify-between gap-2 text-xs">
+      <div className="flex shrink-0 items-center justify-between gap-2 text-sm">
         <button
           type="button"
           onClick={() => stepMonth(-1)}
           aria-label={t('calendar.previousMonth')}
-          className="rounded p-1 hover:bg-muted focus:outline-none focus:ring-1 focus:ring-ring"
+          className={arrow}
         >
-          <ChevronLeft size={14} aria-hidden />
+          <ChevronLeft size={16} aria-hidden />
         </button>
         <span className="font-medium capitalize">{monthLabel}</span>
         <button
           type="button"
           onClick={() => stepMonth(1)}
           aria-label={t('calendar.nextMonth')}
-          className="rounded p-1 hover:bg-muted focus:outline-none focus:ring-1 focus:ring-ring"
+          className={arrow}
         >
-          <ChevronRight size={14} aria-hidden />
+          <ChevronRight size={16} aria-hidden />
         </button>
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
         <CalendarGrid
-          entries={entries ?? []}
+          entries={entries}
           dateAxisProperty={dateAxisProperty}
           schema={schemaResult?.kind === 'ok' ? schemaResult.value : []}
           currentMonth={currentMonth}
-          onCellClick={() => {
-            // The widget body is read-only on date axis. Clicking an
-            // empty cell is a no-op (CalendarGrid's chip click handles
-            // the navigate flow). See Out of Scope rationale.
-          }}
+          today={new Date(`${today}T00:00:00Z`)}
           onChipClick={handleChipClick}
           onMonthChange={(direction) => stepMonth(direction)}
           density="compact"
         />
       </div>
+      {stale}
     </div>
+  )
+}
+
+const MAX_UPCOMING = 20
+
+/** What comes from today on, a heading per day. */
+function Upcoming({
+  entries,
+  column,
+  today,
+  onOpen,
+}: {
+  entries: Block[]
+  column: Property
+  today: string
+  onOpen: (entryId: string) => void
+}) {
+  const { t } = useTranslation(['dashboard', 'common'])
+  const ahead = entries
+    .flatMap((e) => {
+      const raw = clearValue(e, column.name)
+      const day = dayKeyOf(raw)
+      return day && day >= today ? [{ entry: e, day, at: timedInstant(raw) }] : []
+    })
+    // A whole day comes before that day's hours.
+    .sort((a, b) => a.day.localeCompare(b.day) || (a.at?.getTime() ?? 0) - (b.at?.getTime() ?? 0))
+  if (ahead.length === 0) {
+    return <p className="my-auto text-center text-sm text-muted-foreground">{t('calendar.nothingAhead')}</p>
+  }
+  const shown = ahead.slice(0, MAX_UPCOMING)
+  const tomorrow = formatUtcDayKey(utcAddDays(new Date(`${today}T00:00:00Z`), 1))
+  return (
+    <ul className="-mx-2 min-h-0 flex-1 list-none overflow-y-auto text-sm">
+      {shown.map(({ entry, day, at }, i) => (
+        <li key={entry.id}>
+          {shown[i - 1]?.day !== day && (
+            <p
+              className={cn(
+                'px-2 pb-0.5 text-xs font-medium first-letter:uppercase',
+                i > 0 && 'pt-2',
+                day === today ? 'text-foreground' : 'text-muted-foreground',
+              )}
+            >
+              {day === today
+                ? t('calendar.today')
+                : day === tomorrow
+                  ? t('calendar.tomorrow')
+                  : formatDayKey(day, { weekday: 'short' })}
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={() => onOpen(entry.id)}
+            className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring pointer-coarse:min-h-11"
+          >
+            {at && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{formatTime(at)}</span>}
+            <span className="min-w-0 flex-1 truncate">{blockTitle(entry, t('common:untitled'))}</span>
+          </button>
+        </li>
+      ))}
+      {ahead.length > shown.length && (
+        <li className="px-2 pt-2 text-xs text-muted-foreground">
+          {t('calendar.moreAhead', { count: ahead.length - shown.length })}
+        </li>
+      )}
+    </ul>
   )
 }
 

@@ -2,10 +2,13 @@ import { useCallback, useRef, useState, type CSSProperties, type KeyboardEvent }
 import { useDraggable } from '@dnd-kit/core'
 import { CSS } from '@dnd-kit/utilities'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
+import { MoreHorizontal } from 'lucide-react'
 import { toast } from 'sonner'
 import { ItemMenu, ItemMenuItem } from '@/components/ui/item-menu'
+import { Skeleton } from '@/components/ui/skeleton'
 import { addWidget, ApiError, removeWidget } from '@/lib/api'
-import { type Block, type WidgetLayoutEntry } from '@/lib/types'
+import { parseTextConfig, type Block, type WidgetLayoutEntry } from '@/lib/types'
 import { blockTitle } from '@/lib/utils'
 import { apiErrorMessage } from '@/lib/errorMessages'
 import { parseLivePanel } from '@/lib/live'
@@ -17,14 +20,17 @@ import { MetricsWidgetBody } from './MetricsWidgetBody'
 import { QuestionWidgetBody } from './QuestionWidgetBody'
 import { TextWidgetBody } from './TextWidgetBody'
 import { WidgetConfigDialog } from './WidgetConfigDialog'
+import { LoadFailed } from './WidgetNotices'
 
 interface WidgetFrameProps {
   /** The widget entry to render. */
   entry: WidgetLayoutEntry
-  /** The resolved data source `Block` (or `null` when the target id
-   * is missing / soft-deleted). For Text widgets the parent passes
-   * `null` since there is no source. */
-  dataSource: Block | null
+  /** The resolved data source `Block`: `null` when the target id is
+   * missing / soft-deleted or the widget has none, `undefined` while it is
+   * not known yet. */
+  dataSource: Block | null | undefined
+  /** Set when the data sources could not be read: asks for them again. */
+  onRetrySource?: () => void
   /** Identifier of the parent dashboard. */
   dashboardId: string
   /** Called after `removeWidget` succeeds — parent refetches the
@@ -56,6 +62,14 @@ interface WidgetFrameProps {
   readOnly?: boolean
 }
 
+/** The heading a note starts with, when it is plain text and more follows:
+ *  it names the widget better than "Text". */
+function noteTitle(markdown: string): string | null {
+  const [first, ...rest] = markdown.trimStart().split(/\r?\n/)
+  const heading = /^#{1,3}\s+([^*_`[\]]+)$/.exec(first)
+  return heading && rest.join('').trim() ? heading[1].trim() : null
+}
+
 /** Story 3.4 — clamp helpers shared by the keyboard arrow handlers. */
 function clampMove(x: number, y: number, w: number, h: number) {
   return {
@@ -83,16 +97,17 @@ function clampResize(x: number, y: number, w: number, h: number) {
  * keyboard arrows / Shift+arrows wired to the same `onGeometryChange`
  * the DnD `onDragEnd` calls.
  *
- * `platform/unify-item-menus` — Configure and Remove open from the
- * header (right-click, long press, Shift+F10 on the focused header),
- * not from a "..." button. Only the header carries the menu: the body
- * holds its own controls (entry rows, quick-add input) whose
- * right-click must stay theirs. The menu is off in edit mode (a long
- * press there means drag) and in wall mode.
+ * Configure and Remove open from the header: its "..." button, or the
+ * item gestures of `platform/unify-item-menus` (right-click, long press,
+ * Shift+F10). Only the header carries the menu: the body holds its own
+ * controls (entry rows, quick-add input) whose right-click must stay
+ * theirs. The menu is off in edit mode (a long press there means drag) and
+ * in wall mode.
  */
 export function WidgetFrame({
   entry,
   dataSource,
+  onRetrySource,
   dashboardId,
   onRemoved,
   onPatched,
@@ -107,6 +122,7 @@ export function WidgetFrame({
   // Configure opens a dialog: the closing menu must not pull focus
   // back to the header, or the dialog would lose it.
   const configureChosen = useRef(false)
+  const menuButtonRef = useRef<HTMLButtonElement>(null)
   const menuEnabled = !editMode && !wallMode && !readOnly
 
   // Story 3.4 — drag + resize hooks. Both stay mounted unconditionally
@@ -136,7 +152,11 @@ export function WidgetFrame({
     ? null
     : dataSource
       ? blockTitle(dataSource, t('common:untitledDatabase'))
-      : t('frame.unknownSource')
+      : dataSource === undefined
+        ? t('frame.loading')
+        : t('frame.unknownSource')
+  const heading = entry.type === 'text' ? noteTitle(parseTextConfig(entry.config).markdown) : null
+  const title = sourceLabel ?? heading ?? kindLabel
 
   const handleRemove = useCallback(async () => {
     if (removing) return
@@ -304,23 +324,46 @@ export function WidgetFrame({
           finalFocus={() => {
             const back = !configureChosen.current
             configureChosen.current = false
-            return back
+            return back && menuButtonRef.current
           }}
           render={
-            <header
-              tabIndex={menuEnabled ? 0 : undefined}
-              className="-m-1 flex items-center justify-between rounded p-1 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <div className="flex items-start gap-2">
-                <div className="flex flex-col">
-                  <span>{kindLabel}</span>
-                  {sourceLabel && (
-                    <span className="text-xs font-normal text-muted-foreground">
-                      {sourceLabel}
-                    </span>
-                  )}
-                </div>
-              </div>
+            <header className="flex shrink-0 items-center justify-between gap-2">
+              <h2 className="min-w-0 truncate text-sm font-medium">
+                {dataSource && !editMode && !wallMode ? (
+                  <Link
+                    to={`/database/${dataSource.id}`}
+                    title={t('frame.openSource', { database: title })}
+                    className="rounded underline-offset-4 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  >
+                    {title}
+                  </Link>
+                ) : (
+                  title
+                )}
+              </h2>
+              {menuEnabled && (
+                <button
+                  ref={menuButtonRef}
+                  type="button"
+                  aria-haspopup="menu"
+                  aria-label={t('frame.menuAriaLabel')}
+                  onClick={(e) => {
+                    // The header's own menu, opened under the button.
+                    const rect = e.currentTarget.getBoundingClientRect()
+                    e.currentTarget.dispatchEvent(
+                      new MouseEvent('contextmenu', {
+                        bubbles: true,
+                        cancelable: true,
+                        clientX: rect.left,
+                        clientY: rect.bottom,
+                      }),
+                    )
+                  }}
+                  className="-my-1 -mr-1.5 flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:-my-3 pointer-coarse:-mr-3 pointer-coarse:size-11"
+                >
+                  <MoreHorizontal size={16} aria-hidden />
+                </button>
+              )}
             </header>
           }
         >
@@ -351,22 +394,29 @@ export function WidgetFrame({
          *  + `aria-hidden` so chip clicks / QuickAddInput opens
          *  cannot fire while the user lays out the dashboard. */}
         <div
-          className={`${isGlance ? 'min-h-0' : 'mt-2 min-h-[120px]'} flex-1 overflow-hidden ${editMode ? 'pointer-events-none' : ''}`}
+          className={`${isGlance ? '' : 'mt-2'} min-h-0 flex-1 overflow-hidden ${editMode ? 'pointer-events-none' : ''}`}
           aria-hidden={editMode || undefined}
+          inert={editMode}
         >
-          {entry.type === 'list' ? (
+          {entry.dataSourceId && dataSource === undefined ? (
+            onRetrySource ? (
+              <LoadFailed message={t('frame.sourcesFailed')} onRetry={onRetrySource} />
+            ) : (
+              <Skeleton className="h-4 w-2/3" />
+            )
+          ) : entry.type === 'list' ? (
             <ListWidgetBody
               entry={entry}
-              dataSource={dataSource}
+              dataSource={dataSource ?? null}
               wallMode={wallMode}
               readOnly={readOnly}
             />
           ) : entry.type === 'metrics' ? (
-            <MetricsWidgetBody entry={entry} dataSource={dataSource} />
+            <MetricsWidgetBody entry={entry} dataSource={dataSource ?? null} wallMode={wallMode} />
           ) : entry.type === 'calendar' ? (
             <CalendarWidgetBody
               entry={entry}
-              dataSource={dataSource}
+              dataSource={dataSource ?? null}
               dashboardId={dashboardId}
               onPatched={onPatched}
               wallMode={wallMode}
@@ -379,7 +429,7 @@ export function WidgetFrame({
           ) : entry.type === 'plugin' ? (
             <PluginWidgetBody entry={entry} unavailable={wallMode} />
           ) : (
-            <TextWidgetBody entry={entry} />
+            <TextWidgetBody entry={entry} titleShown={heading !== null} />
           )}
         </div>
         {editMode && (

@@ -4,6 +4,8 @@ import { parseTextConfig, type WidgetLayoutEntry } from '@/lib/types'
 
 interface TextWidgetBodyProps {
   entry: WidgetLayoutEntry
+  /** The frame shows the note's first heading as its title. */
+  titleShown?: boolean
 }
 
 /**
@@ -31,7 +33,7 @@ interface TextWidgetBodyProps {
  * Editing happens via the `<WidgetConfigDialog>` (Task 13) — the body
  * is read-only.
  */
-function TextWidgetBodyImpl({ entry }: TextWidgetBodyProps) {
+function TextWidgetBodyImpl({ entry, titleShown = false }: TextWidgetBodyProps) {
   const { t } = useTranslation('dashboard')
   const { markdown } = useMemo(() => parseTextConfig(entry.config), [entry.config])
 
@@ -49,10 +51,12 @@ function TextWidgetBodyImpl({ entry }: TextWidgetBodyProps) {
 
   return (
     <div
-      className="prose prose-sm max-w-none [&_a]:text-primary [&_a]:underline-offset-4 hover:[&_a]:underline"
+      // Scrolls, so the keyboard must be able to reach it.
+      tabIndex={0}
+      className="h-full space-y-2 overflow-y-auto rounded text-sm leading-relaxed focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&_a]:font-medium [&_a]:underline [&_a]:underline-offset-4 [&_h1:not(:first-child)]:pt-2 [&_h2:not(:first-child)]:pt-2"
       data-testid="text-widget-rendered"
     >
-      {renderMarkdown(markdown)}
+      {renderMarkdown(titleShown ? markdown.trimStart().replace(/^.*/, '') : markdown)}
     </div>
   )
 }
@@ -112,10 +116,10 @@ function renderMarkdown(src: string): ReactNode[] {
           key={`b${blockKey++}`}
           className={
             level === 1
-              ? 'text-base font-bold'
+              ? 'text-xl font-semibold leading-tight'
               : level === 2
-                ? 'text-sm font-semibold'
-                : 'text-sm font-medium'
+                ? 'text-base font-semibold leading-snug'
+                : 'font-semibold'
           }
         >
           {renderInline(content)}
@@ -132,7 +136,7 @@ function renderMarkdown(src: string): ReactNode[] {
         i++
       }
       out.push(
-        <ul key={`b${blockKey++}`} className="list-disc pl-5 text-sm">
+        <ul key={`b${blockKey++}`} className="list-disc space-y-1 pl-5">
           {items.map((item, idx) => (
             <li key={idx}>{renderInline(item)}</li>
           ))}
@@ -148,7 +152,7 @@ function renderMarkdown(src: string): ReactNode[] {
         i++
       }
       out.push(
-        <ol key={`b${blockKey++}`} className="list-decimal pl-5 text-sm">
+        <ol key={`b${blockKey++}`} className="list-decimal space-y-1 pl-5">
           {items.map((item, idx) => (
             <li key={idx}>{renderInline(item)}</li>
           ))}
@@ -172,9 +176,7 @@ function renderMarkdown(src: string): ReactNode[] {
       !/^\d+\.\s+/.test(lines[i])
     )
     out.push(
-      <p key={`b${blockKey++}`} className="text-sm">
-        {renderInline(para.join(' '))}
-      </p>,
+      <p key={`b${blockKey++}`}>{renderInline(para.join(' '))}</p>,
     )
   }
 

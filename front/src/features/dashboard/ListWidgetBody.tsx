@@ -1,15 +1,21 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { memo, useCallback, useMemo } from 'react'
+import { Link, useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from 'sonner'
-import { createEntry, listFilteredCollectionEntries } from '@/lib/api'
-import { deviceCreateEntry, deviceWallActive } from '@/lib/offline/deviceVault'
-import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
-import { emptyViewConfig, type Block, type WidgetLayoutEntry } from '@/lib/types'
-import { blockTitle } from '@/lib/utils'
+import { OPTION_COLOR_CLASSES, ORPHAN_CHIP_CLASSES } from '@/features/database/optionColors'
+import { parseSchema } from '@/features/database/schema'
+import { saveEntryValues } from '@/features/offline/writes'
+import { createEntry } from '@/lib/api'
+import { deviceCreateEntry, deviceMay, deviceWallActive } from '@/lib/offline/deviceVault'
+import type { Block, Property, WidgetLayoutEntry } from '@/lib/types'
+import { blockTitle, cn } from '@/lib/utils'
 import { apiErrorMessage } from '@/lib/errorMessages'
+import { clearValue, dayKeyOf, formatDayKey, storedValue } from './entryValues'
 import { QuickAddInput } from './QuickAddInput'
+import { useSourceEntries } from './useSourceEntries'
+import { DatabaseGone, LoadFailed, StaleNote } from './WidgetNotices'
 
 interface ListWidgetBodyProps {
   entry: WidgetLayoutEntry
@@ -28,28 +34,18 @@ interface ListWidgetBodyProps {
   readOnly?: boolean
 }
 
-/** Hard cap on visible rows. A widget is a glance affordance — past
- *  20 rows the user should tap into the source database. Story 3.4's
- *  perf pass + saved-views (J4) will revisit pagination if needed. */
+/** Hard cap on visible rows. A widget is a glance affordance: past it,
+ *  "See all" opens the database. */
 const MAX_VISIBLE_ROWS = 20
 
 /**
- * Story 3.3 — List widget body. Mounts → fetches up to 20 most-recent
- * entries from the source collection (Story 2.4
- * `listFilteredCollectionEntries` fast-path on the empty config) →
- * renders a scrollable `<ul>` of clickable rows + a `<QuickAddInput>`
- * at the bottom. Per-source realtime subscription refetches on any
- * `page` UPDATE inside the source collection (mirror of Story 2.6
- * `CalendarView.tsx:166-178` filter shape).
+ * The newest entries of a database, each with its status and its date (the
+ * first column of each kind), and a box to tick when the database has a
+ * checkbox column. One unit wide, a row keeps only the date, or the status
+ * without one. One row high, there is only room for an entry.
  *
- * Failure modes:
- * - `dataSource === null` → "Database not found" empty state.
- * - Mount fetch fails → `role="alert"` + Retry button.
- * - `createEntry` fails → handled by `<QuickAddInput>` inline error.
- *
- * Wrapped in `React.memo` keyed on `(entry, dataSource?.id)` so the
- * parent grid's frequent re-renders (Story 3.4 drag/resize ticks) do
- * not re-render unrelated bodies.
+ * Wrapped in `React.memo` so the grid's frequent re-renders (drag and
+ * resize) do not reach it.
  */
 function ListWidgetBodyImpl({
   entry,
@@ -59,64 +55,18 @@ function ListWidgetBodyImpl({
 }: ListWidgetBodyProps) {
   const { t } = useTranslation(['dashboard', 'common'])
   const navigate = useNavigate()
-  const [entries, setEntries] = useState<Block[] | null>(null)
-  // The server's translated wording for a failed fetch, '' when none is
-  // known (the generic text is picked at render, in the current language).
-  const [error, setError] = useState<string | null>(null)
-  const refetchSeq = useRef(0)
-  const mountedRef = useRef(true)
+  const sourceId = dataSource ? entry.dataSourceId : null
+  const { entries, error, refetch, replace } = useSourceEntries(sourceId)
 
-  useEffect(() => {
-    mountedRef.current = true
-    return () => {
-      mountedRef.current = false
+  const { checkbox, date, status } = useMemo(() => {
+    const parsed = dataSource ? parseSchema(dataSource.properties) : null
+    const columns = parsed?.kind === 'ok' ? parsed.value : []
+    return {
+      checkbox: columns.find((p) => p.type === 'boolean' && !p.protection),
+      date: columns.find((p) => p.type === 'date'),
+      status: columns.find((p) => p.type === 'select'),
     }
-  }, [])
-
-  const sourceId = entry.dataSourceId
-
-  const refetchEntries = useCallback(async () => {
-    if (!sourceId) return
-    const seq = ++refetchSeq.current
-    try {
-      const list = await listFilteredCollectionEntries(sourceId, emptyViewConfig())
-      if (!mountedRef.current || seq !== refetchSeq.current) return
-      setEntries(list)
-      setError(null)
-    } catch (err) {
-      if (!mountedRef.current || seq !== refetchSeq.current) return
-      setError(apiErrorMessage(err, 'dashboard') ?? '')
-    }
-  }, [sourceId])
-
-  // Mount-fetch + refetch on subscription event. Effect keyed on
-  // sourceId so re-targeting the widget (PATCH dataSourceId) re-fetches
-  // against the new collection. Skip the fetch when the parent told us
-  // the source is null (soft-deleted between layout read and `blocksByIds`
-  // resolution) — the empty-state branch below handles the UX without
-  // burning a round-trip on a dead collection.
-  const dataSourceAlive = dataSource !== null
-  useEffect(() => {
-    if (!sourceId || !dataSourceAlive) return
-    setEntries(null)
-    setError(null)
-    void refetchEntries()
-  }, [sourceId, dataSourceAlive, refetchEntries])
-
-  // Per-source realtime subscription. The `event.collectionId` field
-  // (Story 2.9) lets us filter at the client edge without re-fetching
-  // every open widget on every cross-database write.
-  useBlockChangeSubscription(
-    useCallback(
-      (event) => {
-        if (!sourceId) return
-        if (event.collectionId !== sourceId) return
-        if (event.blockType !== 'page') return
-        void refetchEntries()
-      },
-      [sourceId, refetchEntries],
-    ),
-  )
+  }, [dataSource])
 
   const handleQuickAdd = useCallback(
     async (title: string) => {
@@ -140,95 +90,139 @@ function ListWidgetBodyImpl({
     [sourceId, t],
   )
 
-  // ---- Soft-deleted source guard ----
-  if (!dataSource) {
-    return (
-      <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-xs text-muted-foreground">
-        <p>{t('widget.databaseNotFound')}</p>
-        <p>{t('list.pickOtherSource')}</p>
-      </div>
-    )
-  }
-
-  // ---- Loading ----
-  if (entries === null && error === null) {
-    return (
-      <div className="flex flex-col gap-2">
+  if (!dataSource) return <DatabaseGone hint={t('list.pickOtherSource')} />
+  if (entries === null) {
+    return error === null ? (
+      <div className="flex flex-col gap-3">
         <Skeleton className="h-4 w-3/4" />
         <Skeleton className="h-4 w-2/3" />
         <Skeleton className="h-4 w-1/2" />
       </div>
+    ) : (
+      <LoadFailed message={error || t('widget.loadEntriesFailed')} onRetry={() => void refetch()} />
     )
   }
 
-  // ---- Error ----
-  if (error !== null) {
-    return (
-      <div className="flex flex-col items-start gap-2 text-xs">
-        <p role="alert" className="text-destructive">
-          {error || t('widget.loadEntriesFailed')}
-        </p>
-        <button
-          type="button"
-          onClick={() => void refetchEntries()}
-          className="rounded border border-input px-2 py-0.5 text-xs hover:bg-muted"
-        >
-          {t('common:actions.retry')}
-        </button>
-      </div>
-    )
+  const database = blockTitle(dataSource, t('common:untitledDatabase'))
+  const mayTick = !readOnly && (!deviceWallActive() || deviceMay('setCells'))
+
+  const tick = async (row: Block, column: string, checked: boolean) => {
+    const values = (row.properties.values ?? {}) as Record<string, unknown>
+    replace({ ...row, properties: { ...row.properties, values: { ...values, [column]: checked } } })
+    try {
+      await saveEntryValues(row, { [column]: checked }, { collection: dataSource })
+    } catch (err) {
+      replace(row)
+      toast.error(apiErrorMessage(err, 'dashboard') ?? t('list.tickFailed'))
+    }
   }
 
-  // ---- Data ----
   // Newest first: the server lists a database oldest first, so past
   // the cap an entry just added would never show.
-  const visible = [...(entries ?? [])]
+  const visible = [...entries]
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
     .slice(0, MAX_VISIBLE_ROWS)
+  const narrow = entry.w === 1
+  const short = entry.h === 1
+  const rowHeight = short ? 'min-h-7' : 'min-h-9 pointer-coarse:min-h-11'
 
   return (
-    <div className="flex h-full flex-col gap-2 overflow-hidden">
+    <div className="flex h-full flex-col gap-1 overflow-hidden">
       {visible.length === 0 ? (
-        <p className="text-center text-xs text-muted-foreground">{t('list.empty')}</p>
+        <p className="my-auto text-center text-sm text-muted-foreground">{t('list.empty')}</p>
       ) : (
-        <ul className="flex-1 list-none space-y-1 overflow-y-auto text-sm">
-          {visible.map((row) => (
-            <li key={row.id}>
-              <button
-                type="button"
-                onClick={() => {
-                  // Story 3.6 — wall mode suppresses row-click
-                  // navigation. The list body stays interactive only
-                  // through `<QuickAddInput>` (write-into-the-list);
-                  // navigating to `/page/{id}` would break the
-                  // ambient promise. Mirror of CalendarWidgetBody.
-                  if (wallMode) return
-                  navigate(`/page/${row.id}`)
-                }}
-                className="flex w-full items-center gap-1 rounded px-2 py-1 text-left hover:bg-muted focus:outline-none focus:ring-1 focus:ring-ring"
-              >
-                {typeof row.properties.icon === 'string' && row.properties.icon ? (
-                  <span aria-hidden className="text-xs">
-                    {row.properties.icon as string}
-                  </span>
-                ) : null}
-                <span className="truncate">{blockTitle(row, t('common:untitled'))}</span>
-              </button>
-            </li>
-          ))}
+        <ul className="-mx-2 min-h-0 flex-1 list-none overflow-y-auto text-sm">
+          {visible.map((row) => {
+            const title = blockTitle(row, t('common:untitled'))
+            const day = date ? dayKeyOf(clearValue(row, date.name)) : null
+            const state = status ? clearValue(row, status.name) : null
+            return (
+              <li key={row.id} className="flex items-center rounded-md hover:bg-muted">
+                {checkbox && (
+                  <label className={cn('flex shrink-0 items-center pl-2 pointer-coarse:pr-1', rowHeight)}>
+                    <Checkbox
+                      checked={storedValue(row, checkbox.name) === true}
+                      disabled={!mayTick}
+                      onCheckedChange={(checked) => void tick(row, checkbox.name, checked)}
+                      className="not-data-checked:border-muted-foreground"
+                      aria-label={t('list.tick', { column: checkbox.name, title })}
+                    />
+                  </label>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    // The wall stays on the dashboard.
+                    if (wallMode) return
+                    navigate(`/page/${row.id}`)
+                  }}
+                  className={cn(
+                    'flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                    rowHeight,
+                  )}
+                >
+                  {typeof row.properties.icon === 'string' && row.properties.icon ? (
+                    <span aria-hidden>{row.properties.icon}</span>
+                  ) : null}
+                  <span className="min-w-0 flex-1 truncate">{title}</span>
+                  {status && typeof state === 'string' && state && !(narrow && day) && (
+                    <StatusChip column={status} value={state} />
+                  )}
+                  {day && (
+                    <span
+                      className={cn(
+                        'shrink-0 text-right text-xs tabular-nums text-muted-foreground',
+                        // Lines the statuses up.
+                        status && !narrow && 'min-w-20',
+                      )}
+                    >
+                      {formatDayKey(day)}
+                    </span>
+                  )}
+                </button>
+              </li>
+            )
+          })}
         </ul>
       )}
-      {!readOnly && (
+      {error !== null && <StaleNote onRetry={() => void refetch()} />}
+      {!short && entries.length > visible.length && (
+        <p className="flex shrink-0 items-center justify-between gap-2 text-xs text-muted-foreground">
+          {t('list.shown', { shown: visible.length, count: entries.length })}
+          {!wallMode && (
+            <Link
+              to={`/database/${dataSource.id}`}
+              aria-label={t('list.seeAllOf', { database })}
+              className="inline-flex min-h-6 items-center rounded font-medium text-foreground underline-offset-4 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+            >
+              {t('list.seeAll')}
+            </Link>
+          )}
+        </p>
+      )}
+      {!readOnly && !short && (
         <QuickAddInput
           onCommit={handleQuickAdd}
           placeholder={t('quickAdd.placeholder')}
-          ariaLabel={t('list.addAriaLabel', {
-            database: blockTitle(dataSource, t('common:untitledDatabase')),
-          })}
+          ariaLabel={t('list.addAriaLabel', { database })}
           wallMode={wallMode}
         />
       )}
     </div>
+  )
+}
+
+function StatusChip({ column, value }: { column: Property; value: string }) {
+  const option = column.options?.find((o) => o.name === value)
+  return (
+    <span
+      className={cn(
+        'max-w-[45%] shrink-0 truncate rounded-full px-2 py-0.5 text-xs',
+        option ? OPTION_COLOR_CLASSES[option.color ?? 'gray'] : ORPHAN_CHIP_CLASSES,
+      )}
+    >
+      {value}
+    </span>
   )
 }
 
