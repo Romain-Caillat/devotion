@@ -157,18 +157,20 @@ function renderMarkdown(src: string): ReactNode[] {
       continue
     }
     // Paragraph — collect consecutive non-empty lines, joined with a space.
+    // The first line is always taken: no rule above wanted it (`#tag`,
+    // `#### Title`), and leaving it would loop forever.
     const para: string[] = []
-    while (
+    do {
+      para.push(lines[i])
+      i++
+    } while (
       i < lines.length &&
       lines[i].trim() &&
       !lines[i].startsWith('#') &&
       !lines[i].startsWith('```') &&
       !/^[-*]\s+/.test(lines[i]) &&
       !/^\d+\.\s+/.test(lines[i])
-    ) {
-      para.push(lines[i])
-      i++
-    }
+    )
     out.push(
       <p key={`b${blockKey++}`} className="text-sm">
         {renderInline(para.join(' '))}

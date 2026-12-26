@@ -58,4 +58,15 @@ describe('TextWidgetBody (Story 3.3)', () => {
     // The link text is preserved as plain text.
     expect(screen.getByText(/hack/i)).toBeInTheDocument()
   })
+
+  // These lines used to loop forever and freeze the tab.
+  it.each(['#tag', '#### Sub', '#', '##Title', '#42 call'])(
+    'shows %s as text, even right after a paragraph',
+    (line) => {
+      render(<TextWidgetBody entry={textEntry(`Hello\n${line}\nBye`)} />)
+      expect(screen.getByText('Hello')).toBeInTheDocument()
+      expect(screen.getByText(`${line} Bye`)).toBeInTheDocument()
+      expect(screen.queryByRole('heading')).toBeNull()
+    },
+  )
 })

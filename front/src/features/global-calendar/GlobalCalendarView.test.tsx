@@ -287,9 +287,12 @@ describe('GlobalCalendarView on a phone', () => {
     expect(navigateMock).toHaveBeenCalledWith('/page/e-rome')
   })
 
-  it('moves a date to another day from the long-press menu, in a writable database', async () => {
+  it.each([
+    ['a plain day', '2026-04-10T00:00:00Z', '2026-04-12T00:00:00Z'],
+    ['an event with a time, which it keeps', '2026-04-10T07:25:00Z', '2026-04-12T07:25:00Z'],
+  ])('moves %s to another day from the long-press menu, in a writable database', async (_, from, to) => {
     vi.mocked(queryAcrossDatabases).mockResolvedValue(
-      answer([match('e-rome', 'Rome', 'db-trips', 'Returns', '2026-04-10T00:00:00Z')]),
+      answer([match('e-rome', 'Rome', 'db-trips', 'Returns', from)]),
     )
     vi.mocked(updateEntryValues).mockResolvedValue({} as never)
     renderView()
@@ -310,7 +313,7 @@ describe('GlobalCalendarView on a phone', () => {
     fireEvent.click(move)
     await waitFor(() =>
       expect(updateEntryValues).toHaveBeenCalledWith('e-rome', {
-        Returns: '2026-04-12T00:00:00Z',
+        Returns: to,
       }),
     )
   })
