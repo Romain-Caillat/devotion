@@ -233,7 +233,9 @@ CSV carries the values computed for the exporting reader, its
 - Archives are written as `*.partial` and renamed last; anything that
   lists backups must ignore `.partial` and `.staging-*`.
 - Restore replaces a blank install (no blocks, no uploads) freely and
-  needs `--force` otherwise; old uploads are moved aside, not deleted.
+  needs `--force` otherwise; old uploads are moved aside, not deleted,
+  into a folder of the upload dir: in Docker that dir is a volume, which
+  cannot be renamed.
 
 ### Unused uploads are deleted, a month late
 
