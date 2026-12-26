@@ -258,7 +258,9 @@ export function DashboardGrid({
       style={{
         // The first widgets' lifted edges and resize arcs reach past the grid.
         contain: editMode ? 'layout' : 'layout paint',
-        gridAutoRows: `${ROW_HEIGHT_PX}px`,
+        // The wall's root text is half as big again (`html.wall`): rows
+        // follow it, or they would cut what they hold.
+        gridAutoRows: wallMode ? `${ROW_HEIGHT_PX / 16}rem` : `${ROW_HEIGHT_PX}px`,
       }}
     >
       {gesture?.kind === 'move' && (

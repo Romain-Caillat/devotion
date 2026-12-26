@@ -14,8 +14,6 @@ import { DatabaseGone, LoadFailed, StaleNote } from './WidgetNotices'
 interface MetricsWidgetBodyProps {
   entry: WidgetLayoutEntry
   dataSource: Block | null
-  /** Text is half as big again there, rows are not. */
-  wallMode?: boolean
 }
 
 /**
@@ -24,7 +22,7 @@ interface MetricsWidgetBodyProps {
  * the last months did. An average, a min or a max has no such history: past
  * values are not kept.
  */
-function MetricsWidgetBodyImpl({ entry, dataSource, wallMode = false }: MetricsWidgetBodyProps) {
+function MetricsWidgetBodyImpl({ entry, dataSource }: MetricsWidgetBodyProps) {
   const { t } = useTranslation(['dashboard', 'common'])
   const { entries, error, refetch } = useSourceEntries(dataSource ? entry.dataSourceId : null)
   // Renders again on a new day: "this month" follows on a screen left on.
@@ -61,19 +59,15 @@ function MetricsWidgetBodyImpl({ entry, dataSource, wallMode = false }: MetricsW
       ? addedPerMonth(entries, aggregate, property, today)
       : null
 
-  const tight = wallMode && entry.h === 1
-
   return (
     <div
-      className={cn('flex h-full overflow-hidden', tight ? 'items-baseline gap-3' : 'flex-col gap-1')}
+      className="flex h-full flex-col gap-1 overflow-hidden"
       data-testid="metrics-widget-body"
     >
-      <div
-        className={cn('shrink-0 truncate font-semibold tabular-nums', tight ? 'text-lg leading-none' : 'text-3xl')}
-      >
+      <div className="shrink-0 truncate text-3xl font-semibold tabular-nums">
         {formatAggregateValue(value, aggregate)}
       </div>
-      <div className={cn('truncate text-xs text-muted-foreground', !tight && 'shrink-0')}>{caption}</div>
+      <div className="shrink-0 truncate text-xs text-muted-foreground">{caption}</div>
       {months && entry.h > 1 && (
         <>
           <div className="shrink-0 truncate text-xs font-medium">
