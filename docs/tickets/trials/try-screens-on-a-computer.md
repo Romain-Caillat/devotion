@@ -14,6 +14,8 @@
 - Action button inserting a template page. Embedded page at computer width.
 - A reader opens a page: "Read only" and no field.
 
+After the content policy, in the Mac app rebuilt with it: signing in, a page with a picture and a video, a PDF, a mail with its images.
+
 **Done when** : Each line works, or has its own ticket.
 
 **Start** : Covers `dashboards/*`, `platform/act-from-the-palette`, `plugins/connect-services`, `editor/*`, `access/protect-values-and-show-rights`.

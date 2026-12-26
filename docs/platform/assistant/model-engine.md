@@ -28,4 +28,4 @@ The egress label is derived from the literal host (no DNS) and stored only when 
 
 `FakeProvider` exists only under the `fake-llm` feature, enabled by the crate's self dev-dependency; `cargo tree -e normal` must never show it.
 
-**Tickets** : [`capture/photograph-documents`](../../tickets/capture/photograph-documents.md), [`trials/try-a-real-model`](../../tickets/trials/try-a-real-model.md)
+**Tickets** : [`capture/photograph-documents`](../../tickets/capture/photograph-documents.md), [`trials/try-a-real-model`](../../tickets/trials/try-a-real-model.md), [`capture/turn-mail-into-entry`](../../tickets/capture/turn-mail-into-entry.md)

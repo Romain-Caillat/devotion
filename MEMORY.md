@@ -113,3 +113,11 @@ A widget dropped on another moves it. Free overlap is dropped. Cost: holes are n
 ### 2026-12-26 The documentation follows doc-kit
 
 Tickets told what was done, and MEMORY mixed rules with history. Cost: tickets and rules are written in English from now on. See [index](docs/index.md).
+
+### 2026-12-26 Eight tickets are given up
+
+Plugins no longer run inside Devotion, and one alert channel done well comes before several. Cost: no app for other people, no start with the computer. See [dropped](docs/archive/tickets/dropped.md).
+
+### 2026-12-26 Deadlines come before other new features
+
+"Never forget anything" is the first promise, and nothing warns today. Cost: automations and the morning summary wait. See [send-push-notifications](docs/tickets/alerts/send-push-notifications.md).

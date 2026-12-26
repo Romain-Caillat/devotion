@@ -22,4 +22,4 @@ manifest approved = manifest offered ? open : closed
 
 Reference: [plugins.md](../../plugins.md).
 
-**Tickets** : [`plugins/grant-plugin-rights`](../../tickets/plugins/grant-plugin-rights.md), [`plugins/register-block-types`](../../tickets/plugins/register-block-types.md), [`plugins/sandbox-execution`](../../tickets/plugins/sandbox-execution.md), [`plugins/build-event-bus`](../../tickets/plugins/build-event-bus.md), [`plugins/detect-conflicts`](../../tickets/plugins/detect-conflicts.md), [`trials/try-screens-on-a-computer`](../../tickets/trials/try-screens-on-a-computer.md)
+**Tickets** : [`plugins/grant-plugin-rights`](../../tickets/plugins/grant-plugin-rights.md), [`trials/try-screens-on-a-computer`](../../tickets/trials/try-screens-on-a-computer.md)

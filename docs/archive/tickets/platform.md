@@ -23,3 +23,6 @@ Written and tested. Trials left: `docs/tickets/trials/`.
 | [`platform/act-from-the-palette`](platform/act-from-the-palette.md) | `Cmd+K` finds everything in the tree, goes places and acts | 26 Dec 2026 |
 | [`platform/report-ui-feedback`](platform/report-ui-feedback.md) | Debug mode: point at an element and report it | 27 Sep 2026 |
 | [`platform/adapt-mobile-layout`](platform/adapt-mobile-layout.md) | Phone layout: bottom bar, sheets, touch targets, long press | 26 Sep 2026 |
+| `platform/restrict-page-content` | The browser and the installed app run only Devotion's own scripts and send data only to its server | 26 Dec 2026 |
+| `platform/watch-dependencies` | Known vulnerabilities looked for each week and at each package change | 26 Dec 2026 |
+| `platform/check-backups` | Each backup is read back in full before it counts | 26 Dec 2026 |

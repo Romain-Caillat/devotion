@@ -18,4 +18,4 @@
 
 Property lookups use `to_lowercase()`, which is wrong for Turkish-i and friends. Known and accepted; do not "fix" one call site in isolation — the whole family moves together or not at all.
 
-**Tickets** : none open
+**Tickets** : [`platform/search-page-text`](../../tickets/platform/search-page-text.md)

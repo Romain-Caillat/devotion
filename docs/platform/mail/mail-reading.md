@@ -23,4 +23,4 @@ HTML -> ammonia -> sandboxed frame
 
 It skips `<head>`, `<style>`, `<script>` and breaks at `<br>` only when the tag has **no attribute**: `<style type="text/css">` in a newsletter's body put its CSS at the top of the text and the snippet. It also drops a plain space typed after a tag at the start of a line. `content.rs` removes those elements and normalises `<br>` before the reduction, spaces cells with `&#32;`, then tidies lines (invisible padding, blank runs). Mails written by hand in tests are not enough: put the trap in `content.rs`'s tests and in the fake newsletter.
 
-**Tickets** : [`trials/try-the-mailbox`](../../tickets/trials/try-the-mailbox.md)
+**Tickets** : [`trials/try-the-mailbox`](../../tickets/trials/try-the-mailbox.md), [`capture/turn-mail-into-entry`](../../tickets/capture/turn-mail-into-entry.md)

@@ -5,6 +5,7 @@ How the running pieces keep the rules true.
 <!-- index:start -->
 | Sheet | Resolves | State |
 |---|---|---|
+| [Content policy](content-policy.md) | A page runs only Devotion's own code | settled · 2026-12-26 |
 | [Dashboard grid](dashboard-grid.md) | Live updates never move what a hand is on | settled · 2026-09-10 |
 | [Editor](editor.md) | No edit is lost in silence | settled · 2026-09-10 |
 | [Embedded pages](embedded-page.md) | No edit is lost in silence | settled · 2026-09-27 |

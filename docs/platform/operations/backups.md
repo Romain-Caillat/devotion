@@ -19,6 +19,8 @@
 - Archives are written as `*.partial` and renamed last; anything that lists backups must ignore `.partial` and `.staging-*`.
 - Restore replaces a blank install (no blocks, no uploads) freely and needs `--force` otherwise; old uploads are moved aside, not deleted.
 
+An archive counts only once read back: decrypted to the end, its database read in full by `pg_restore`. A failure keeps the older archives and shows as `BACKUP_CHECK_FAILED`.
+
 Reference: [backup.md](../../backup.md), [continuous-deployment.md](../../continuous-deployment.md), [install.md](../../install.md).
 
 **Tickets** : none open

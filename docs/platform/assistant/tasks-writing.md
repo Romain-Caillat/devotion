@@ -20,4 +20,4 @@ record_change -> write under a derived id
 - **A date is never guessed**: only a full ISO day is stored (`actions::iso_date`); anything else is flagged and left empty until the person types it. The reviewed rows are checked again server-side.
 - **A call's key is the server's, never the provider's.** Each saved call is renamed `r<round>c<index>_<provider id>` (`runner::call_key`): the key feeds the change log and the risk rule, and a server that omits or reuses ids would otherwise let a change skip its approval.
 
-**Tickets** : [`intelligence/validate-by-risk`](../../tickets/intelligence/validate-by-risk.md), [`trials/try-a-real-model`](../../tickets/trials/try-a-real-model.md)
+**Tickets** : [`trials/try-a-real-model`](../../tickets/trials/try-a-real-model.md), [`intelligence/automate-workflows`](../../tickets/intelligence/automate-workflows.md)

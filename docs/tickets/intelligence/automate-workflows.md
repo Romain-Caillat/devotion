@@ -2,16 +2,16 @@
 
 **State** : to specify
 
-**Implements** : to define with the specification
+**Implements** : [Assistant tasks: writing](../../platform/assistant/tasks-writing.md)
 
-**Goal** : A missed deadline raises an alert without anyone looking.
+**Goal** : A missed deadline raises an alert without anyone looking, and nothing risky happens unasked.
 
 **Scope** :
 
-- Declarative automations: trigger, condition, action.
-- Reuse the steps of the action button (`action_service::run`): a trigger brings its own "here".
-- Every run is journaled.
+- Declarative automations: trigger, condition, action. Reuse the steps of the action button (`action_service::run`).
+- Approval matches the risk: once for filing a page, at each run for money.
+- Dry run, revocation at any time, and a line in the journal for each run.
 
-**Done when** : An automation "deadline passed, notify" fires on its own.
+**Done when** : "Deadline passed, notify" fires on its own. A critical automation asks at each run, and revoking it stops it at once.
 
-**Start** : `epics.md`, story 8.3. Step model: [action button ticket](../../archive/tickets/editor/run-action-buttons.md). Original text: [old backlog](../../archive/before-doc-kit/TICKETS.md), same name.
+**Start** : Original text: [old backlog](../../archive/before-doc-kit/TICKETS.md), `automate-workflows` and `validate-by-risk`.
