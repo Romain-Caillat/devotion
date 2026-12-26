@@ -10,11 +10,17 @@ const part = {
   label: 'Knob',
   src: 'data:image/svg+xml;base64,PHN2Zy8+',
   alt: '60 %',
+  scale: null as { level: number; step: number } | null,
 }
 
+let tell: (level: number) => void
+const pointsAt = (el: HTMLElement) => Number(/rotate\((.*)deg/.exec(el.querySelector('g')!.style.transform)![1])
+
 /** 200 px wide, centred on (100, 100). */
-function dial() {
-  render(<PluginDial part={part} run={run} />)
+function dial(scale = part.scale) {
+  const { rerender } = render(<PluginDial part={part} run={run} />)
+  rerender(<PluginDial part={{ ...part, scale }} run={run} />)
+  tell = (level) => rerender(<PluginDial part={{ ...part, scale: { level, step: 0.05 } }} run={run} />)
   const it = screen.getByRole('application', { name: 'Knob' })
   it.getBoundingClientRect = () => new DOMRect(0, 0, 200, 200)
   return it
@@ -81,6 +87,34 @@ describe('PluginDial', () => {
       { kind: 'swipe', value: 'down' },
       { kind: 'tap' },
     ])
+  })
+
+  it('points at the level, and brings it under the finger', async () => {
+    const el = dial({ level: 0.6, step: 0.05 })
+    expect(pointsAt(el)).toBeCloseTo(27) // 0.6 of 270 degrees, from -135
+    drag(el, ring(0), ring(14), ring(28)) // 13.5 degrees a notch
+    expect(pointsAt(el)).toBeCloseTo(55)
+    act(() => tell(0.65)) // on its way: the ring does not jump back
+    expect(pointsAt(el)).toBeCloseTo(55)
+    await settle()
+    expect(sent()).toEqual([{ kind: 'turn', value: 1 }, { kind: 'turn', value: 1 }])
+    act(() => tell(0.7))
+    expect(pointsAt(el)).toBeCloseTo(54)
+    act(() => tell(0)) // changed elsewhere
+    expect(pointsAt(el)).toBeCloseTo(-135)
+  })
+
+  it('stops at both ends, and gets there from between two notches', async () => {
+    const el = dial({ level: 0.13, step: 0.05 })
+    drag(el, ring(0), ring(-30), ring(-60), ring(-90))
+    await settle()
+    const turns = () => (sent() as { value: number }[]).reduce((sum, g) => sum + g.value, 0)
+    expect(turns()).toBe(-3)
+    run.mockClear()
+    act(() => tell(1))
+    drag(el, ring(0), ring(30))
+    await settle()
+    expect(run).not.toHaveBeenCalled()
   })
 
   it('works from the keyboard', async () => {

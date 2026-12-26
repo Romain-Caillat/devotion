@@ -51,7 +51,7 @@ export type PluginPart =
   | { type: 'log'; label: PluginText; lines: string[] }
   | { type: 'section'; title: PluginText; items: PluginPart[] }
   | { type: 'buttons'; action: string; key: string | null; items: { label: PluginText; icon: PluginIcon | null; value: unknown }[] }
-  | ({ type: 'dial'; src: string; alt: PluginText } & Bound)
+  | ({ type: 'dial'; src: string; alt: PluginText; scale: { level: number; step: number } | null } & Bound)
   | ({ type: 'slider'; min: number; max: number; value: number } & Bound)
   | ({ type: 'toggle'; value: boolean } & Bound)
   | ({ type: 'text'; value: string } & Bound)
@@ -126,8 +126,14 @@ function parsePart(raw: Record<string, unknown>, depth: number): PluginPart | nu
   const bound = { action, key, label }
   const { value, min, max } = raw
   switch (raw.type) {
-    case 'dial':
-      return picture(raw.src) ? { type: 'dial', ...bound, src: raw.src, alt: text(raw.alt) ?? '' } : null
+    case 'dial': {
+      const { level, step } = raw
+      const scale =
+        typeof level === 'number' && level >= 0 && level <= 1 && typeof step === 'number' && step >= 0.001 && step <= 1
+          ? { level, step }
+          : null
+      return picture(raw.src) ? { type: 'dial', ...bound, src: raw.src, alt: text(raw.alt) ?? '', scale } : null
+    }
     case 'slider':
       return typeof value === 'number' && typeof min === 'number' && typeof max === 'number' && min < max
         ? { type: 'slider', ...bound, value, min, max }

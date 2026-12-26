@@ -35,6 +35,18 @@ describe('parsePanels', () => {
     }
   })
 
+  it('takes a level only with its step, both in range', () => {
+    const scale = (level: unknown, step: unknown) => {
+      const src = 'data:image/svg+xml;base64,PHN2Zy8+'
+      const [part] = parts({ type: 'dial', action: 'input', label: 'Knob', src, alt: 'x', level, step })
+      return part.type === 'dial' && part.scale
+    }
+    expect(scale(0.6, 0.05)).toEqual({ level: 0.6, step: 0.05 })
+    for (const [level, step] of [[0.6], [undefined, 0.05], [1.2, 0.05], [0.6, 0], ['0.6', 0.05]]) {
+      expect(scale(level, step)).toBeNull()
+    }
+  })
+
   it('opens one level of sections only', () => {
     const status = { type: 'status', tone: 'good', text: 'ok' }
     const inner = { type: 'section', title: 'Inner', items: [status] }
