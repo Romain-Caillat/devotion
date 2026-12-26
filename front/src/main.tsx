@@ -11,6 +11,7 @@ import { initI18n } from '@/i18n'
 import { initTheme } from '@/lib/theme'
 import { getDebugMode } from '@/lib/debugMode'
 import { installConsoleBuffer } from '@/lib/consoleBuffer'
+import { YubiKeyPrompt } from '@/features/protection/YubiKeyPrompt'
 import { installAutoLock } from '@/lib/crypto/session'
 import { registerAppShell } from '@/lib/appShell'
 import { loadLastAccount } from '@/lib/lastAccount'
@@ -73,6 +74,7 @@ if (setupFirst) {
         <UrqlProvider value={graphqlClient}>
           <AuthProvider>
             <App />
+            <YubiKeyPrompt />
             <Toaster
               position="bottom-right"
               richColors

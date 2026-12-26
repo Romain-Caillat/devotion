@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-touch-id-has"
+description = "Enables the touch_id_has command without any pre-configured scope."
+commands.allow = ["touch_id_has"]
+
+[[permission]]
+identifier = "deny-touch-id-has"
+description = "Denies the touch_id_has command without any pre-configured scope."
+commands.deny = ["touch_id_has"]

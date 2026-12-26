@@ -136,6 +136,13 @@ handler for it (the sheet catches its own return; `app_link.rs` keeps
 accepting `open/…` only), and never keep the code anywhere but the
 in-memory ceremony table.
 
+The Mac app reaches a YubiKey over USB instead (`security_key.rs`,
+`front/src/lib/nativeUnlock.ts`, access/unlock-in-installed-app). No
+browser checks the domain there: `checkedRpId` does, against the address
+typed on the first-run screen. Never take the origin or the domain from
+the server's answer alone, and never drop the PIN tries floor. The Touch
+ID copy holds the Secret key only, never the YubiKey key.
+
 ### Refresh tokens are single-use
 
 Refresh rotates under one transaction: revoke old + insert new.

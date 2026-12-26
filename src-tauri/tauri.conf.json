@@ -45,6 +45,9 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "macOS": {
+      "minimumSystemVersion": "11.0"
+    },
     "iOS": {
       "developmentTeam": "9S8R96D5Z7",
       "minimumSystemVersion": "15.0"

@@ -139,7 +139,8 @@
     "submit": "Add",
     "waiting": "Touch your keys…",
     "done": "“{{name}}” now opens your protected fields. Keep it away from home.",
-    "failed": "The YubiKey could not be added."
+    "failed": "The YubiKey could not be added.",
+    "macApp": "To add a new YubiKey, register it from the browser first, then use “Give a passkey access” here."
   },
   "grant": {
     "button": "Give a passkey access",
@@ -158,7 +159,8 @@
     "done": "This passkey now opens your protected fields.",
     "failed": "The passkey could not be given access.",
     "fromUnlockHint": "No passkey on this device opens your protected fields?",
-    "fromUnlock": "Give a passkey access"
+    "fromUnlock": "Give a passkey access",
+    "introMac": "Open your keys with a YubiKey or the recovery card, then choose what to give access to. Touch ID stays on this Mac; a YubiKey must already be registered."
   },
   "card": {
     "create": "Create the recovery card",
@@ -197,5 +199,21 @@
     "columnDone": "The column “{{name}}” is ordinary again.",
     "failed": "The value could not be made ordinary. It stays protected.",
     "columnFailed": "The column could not be made ordinary in full. The values not saved readable yet stay protected; you can start again."
+  },
+  "yubikeyPrompt": {
+    "title": "Your YubiKey",
+    "plugIn": "Plug in one YubiKey, then type its PIN.",
+    "afterTouchId": "Touch ID did not open the key kept on this Mac (fingerprints changed, or sensor unavailable). Plug in one YubiKey, then type its PIN.",
+    "touch": "Touch the YubiKey when it blinks.",
+    "pin": "YubiKey PIN",
+    "submit": "Continue"
+  },
+  "touchId": {
+    "title": "Touch ID on this Mac",
+    "reason": "open your protected fields",
+    "done": "Touch ID now opens your Secret fields on this Mac.",
+    "remove": "Remove",
+    "removed": "Touch ID no longer opens your Secret fields on this Mac.",
+    "removeFailed": "Touch ID could not be removed."
   }
 }

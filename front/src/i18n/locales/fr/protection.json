@@ -140,7 +140,8 @@
     "submit": "Ajouter",
     "waiting": "Touchez vos clés…",
     "done": "« {{name}} » ouvre maintenant vos champs protégés. Rangez-la hors de la maison.",
-    "failed": "La YubiKey n'a pas pu être ajoutée."
+    "failed": "La YubiKey n'a pas pu être ajoutée.",
+    "macApp": "Pour ajouter une nouvelle YubiKey, enregistrez-la d'abord depuis le navigateur, puis utilisez « Autoriser une clé d'accès » ici."
   },
   "grant": {
     "button": "Autoriser une clé d'accès",
@@ -159,7 +160,8 @@
     "done": "Cette clé d'accès ouvre maintenant vos champs protégés.",
     "failed": "La clé d'accès n'a pas pu être autorisée.",
     "fromUnlockHint": "Aucune clé d'accès de cet appareil n'ouvre vos champs protégés ?",
-    "fromUnlock": "Autoriser une clé d'accès"
+    "fromUnlock": "Autoriser une clé d'accès",
+    "introMac": "Ouvrez vos clés avec une YubiKey ou la carte de récupération, puis choisissez à quoi donner l'accès. Touch ID reste sur ce Mac ; une YubiKey doit déjà être enregistrée."
   },
   "card": {
     "create": "Créer la carte de récupération",
@@ -198,5 +200,21 @@
     "columnDone": "La colonne « {{name}} » est redevenue ordinaire.",
     "failed": "La valeur n'a pas pu être rendue ordinaire. Elle reste protégée.",
     "columnFailed": "La colonne n'a pas pu être rendue ordinaire en entier. Les valeurs pas encore enregistrées lisibles restent protégées ; vous pouvez recommencer."
+  },
+  "yubikeyPrompt": {
+    "title": "Votre YubiKey",
+    "plugIn": "Branchez une seule YubiKey, puis saisissez son code PIN.",
+    "afterTouchId": "Touch ID n'a pas ouvert la clé gardée sur ce Mac (empreintes modifiées ou capteur indisponible). Branchez une seule YubiKey, puis saisissez son code PIN.",
+    "touch": "Touchez la YubiKey quand elle clignote.",
+    "pin": "Code PIN de la YubiKey",
+    "submit": "Continuer"
+  },
+  "touchId": {
+    "title": "Touch ID sur ce Mac",
+    "reason": "ouvrir vos champs protégés",
+    "done": "Touch ID ouvre maintenant vos champs Secret sur ce Mac.",
+    "remove": "Retirer",
+    "removed": "Touch ID n'ouvre plus vos champs Secret sur ce Mac.",
+    "removeFailed": "Touch ID n'a pas pu être retiré."
   }
 }

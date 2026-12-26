@@ -32,6 +32,17 @@ export type CryptoErrorCode =
   | 'REGISTERED_WITHOUT_KEYS'
   /** The "backup YubiKey" registered is not a YubiKey: it got no key. */
   | 'REGISTERED_NOT_A_YUBIKEY'
+  /** Mac app: no YubiKey plugged in, or several. */
+  | 'YUBIKEY_NOT_FOUND'
+  | 'YUBIKEY_PIN_WRONG'
+  /** Blocked, or too few tries left to risk one. */
+  | 'YUBIKEY_PIN_LOCKED'
+  | 'YUBIKEY_NO_PIN'
+  /** Not touched in time. */
+  | 'YUBIKEY_NO_ANSWER'
+  | 'YUBIKEY_FAILED'
+  /** This Mac cannot keep a Touch ID copy. */
+  | 'TOUCH_ID_UNAVAILABLE'
 
 export class CryptoError extends Error {
   readonly code: CryptoErrorCode

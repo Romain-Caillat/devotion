@@ -3,7 +3,7 @@ name = "devotion_tauri"
 version = "0.1.0"
 description = "Devotion desktop shell"
 edition = "2021"
-rust-version = "1.77.2"
+rust-version = "1.89"
 
 # Used only by the code `generate_context!` writes, which cargo-machete
 # does not see.
@@ -29,6 +29,7 @@ tauri-plugin-web-auth = { path = "plugins/web-auth" }
 tauri-plugin-deep-link = "~2.4"
 # `generate_context!` embeds the plugins' config as JSON values.
 serde_json = "1"
+serde = { version = "1", features = ["derive"] }
 # platform/work-offline — the local vault. rusqlite 0.32 shares
 # libsqlite3-sys 0.30 with sqlx-sqlite in the workspace (one `sqlite3`
 # link only); bundled, so mobile builds need no system SQLite.
@@ -48,6 +49,11 @@ tauri-plugin-single-instance = { version = "~2.4", features = ["deep-link"] }
 # Android has no `keyring` backend (see src/vault.rs, TODO).
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 keyring = { version = "3", features = ["apple-native"] }
+
+# access/unlock-in-installed-app — the YubiKey over USB. Pinned: it
+# handles the key's PIN.
+[target.'cfg(target_os = "macos")'.dependencies]
+ctap-hid-fido2 = "=3.6.1"
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }

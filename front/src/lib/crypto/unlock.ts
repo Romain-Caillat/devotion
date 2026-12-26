@@ -6,7 +6,9 @@
  * The server only ever served the wrapped copies; a PRF output, a card's
  * words and a raw key never leave this module.
  */
+import { i18n } from '@/i18n'
 import { type KeyCopy, listKeyCopies } from '../api'
+import { openWithTouchId } from '../nativeUnlock'
 import { fromB64url, wipe } from './bytes'
 import { CryptoError } from './errors'
 import { type Level, deriveKek, unwrapLevelKey } from './keys'
@@ -25,10 +27,16 @@ export function headerOf(copy: KeyCopy) {
   return { level: copy.level, keyVersion: copy.keyVersion, keyId: copy.keyId }
 }
 
-/** One passkey gesture opens `level` in `session`. */
+/** One gesture opens `level` in `session`: Touch ID when this Mac keeps a
+ *  copy of the Secret key, else a passkey. */
 export async function unlockWithPasskey(level: Level, session: UnlockSession = unlockSession): Promise<void> {
   if (!session.canUnlock(level)) throw new CryptoError('YUBIKEY_NEEDS_APP')
-  const copies = currentCopies(await listKeyCopies(), level).filter((c) => c.wrapper === 'passkey' && c.credentialId)
+  const current = currentCopies(await listKeyCopies(), level)
+  if (level === 'secret' && current.length > 0) {
+    const raw = await openWithTouchId(current[0].keyId, i18n.t('protection:touchId.reason'))
+    if (raw) return session.unlock(level, raw, current[0].keyVersion)
+  }
+  const copies = current.filter((c) => c.wrapper === 'passkey' && c.credentialId)
   if (copies.length === 0) throw new CryptoError('NO_KEY_COPY')
   const answer = await unlockAssertion(copies.map((c) => ({ credentialId: c.credentialId!, salt: c.salt })))
   const copy = copies.find((c) => c.credentialId === answer.credentialId)

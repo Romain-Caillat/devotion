@@ -30,6 +30,12 @@ rationale and recovery research in `docs/zero-knowledge-recovery.md`, section
 decision; migration 045 dropped it (GraphQL still answers
 `Block.encryptionTier`, deprecated and always 4, for apps built before).
 
+**Planned extension** (26 December 2026, not built): whole pages and
+databases encrypted on the device, see `docs/protected-spaces.md`. That
+note also records a gap in what follows: the installed app cannot use the
+server's passkeys, so today it opens no protected field, and YubiKey fields
+open nowhere (DÉDUIT; `access/unlock-in-installed-app`).
+
 ### Level Overview
 
 | Level | Share of data | Server can read | Unlock | Works on it |
