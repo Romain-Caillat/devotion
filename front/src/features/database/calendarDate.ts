@@ -1,4 +1,4 @@
-import { format } from 'date-fns'
+import { format, isValid, parseISO } from 'date-fns'
 import { dateFnsLocale } from '@/lib/format'
 
 /**
@@ -113,4 +113,33 @@ export function formatUtcDate(d: Date, pattern: string): string {
     0,
   )
   return format(local, pattern, { locale: dateFnsLocale() })
+}
+
+/** Whole-second UTC instant, the storage convention of Date values. */
+export function toWireDate(d: Date): string {
+  return d.toISOString().replace(/\.\d{3}Z$/, 'Z')
+}
+
+/**
+ * The instant of a date value that carries a time, `null` for a plain day
+ * (stored as exactly UTC midnight, see `docs/caldav.md`) or no date.
+ */
+export function timedInstant(raw: unknown): Date | null {
+  if (typeof raw !== 'string' || !raw.includes('T')) return null
+  const d = parseISO(raw)
+  return isValid(d) && d.getTime() % 86_400_000 !== 0 ? d : null
+}
+
+/**
+ * The value to store when `current` moves to the day `dayIso` (UTC
+ * midnight): a timed value keeps its time on the reader's clock, across a
+ * daylight-saving change too.
+ */
+export function moveToDay(current: unknown, dayIso: string): string {
+  const from = timedInstant(current)
+  if (!from) return dayIso
+  const days = Math.round((parseISO(dayIso).getTime() - utcAddDays(from, 0).getTime()) / 86_400_000)
+  const moved = new Date(from)
+  moved.setDate(moved.getDate() + days)
+  return toWireDate(moved)
 }
