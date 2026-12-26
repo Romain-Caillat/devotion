@@ -230,3 +230,25 @@ html {
     grid-row-end: span 1 !important;
   }
 }
+
+/* Dashboard edit mode: widgets jiggle, as on a phone's home screen, to say
+ * they can be moved. Negative delays keep them out of step. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-jiggle] {
+    animation: widget-jiggle 150ms ease-in-out infinite alternate;
+  }
+  [data-jiggle]:nth-child(2n) {
+    animation-delay: -70ms;
+  }
+  [data-jiggle]:nth-child(3n) {
+    animation-delay: -110ms;
+  }
+}
+@keyframes widget-jiggle {
+  from {
+    rotate: -0.2deg;
+  }
+  to {
+    rotate: 0.2deg;
+  }
+}

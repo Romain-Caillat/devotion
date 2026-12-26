@@ -327,7 +327,7 @@ describe('WidgetFrame (Story 3.2)', () => {
       }
     }
 
-    it('renders drag handle + resize handle and turns the header menu OFF when editMode=true', () => {
+    it('renders the resize handle and turns the header menu OFF when editMode=true', () => {
       render(
         withDndAndRouter(
           <WidgetFrame
@@ -338,7 +338,6 @@ describe('WidgetFrame (Story 3.2)', () => {
           />,
         ),
       )
-      expect(screen.getByRole('button', { name: /move widget/i })).toBeInTheDocument()
       expect(screen.getByRole('button', { name: /resize widget/i })).toBeInTheDocument()
       const header = widgetHeader('Metrics')
       expect(header).not.toHaveAttribute('tabindex')
@@ -346,7 +345,7 @@ describe('WidgetFrame (Story 3.2)', () => {
       expect(screen.queryByRole('menuitem', { name: /configure widget/i })).toBeNull()
     })
 
-    it('has no "..." button and NO drag/resize handles when editMode=false', () => {
+    it('has no "..." button and NO resize handle when editMode=false', () => {
       render(
         withRouter(
           <WidgetFrame
@@ -359,7 +358,6 @@ describe('WidgetFrame (Story 3.2)', () => {
       // `platform/unify-item-menus` — the menu lives on the header.
       expect(screen.queryByRole('button', { name: /widget options/i })).toBeNull()
       expect(widgetHeader('Metrics')).toHaveAttribute('tabindex', '0')
-      expect(screen.queryByRole('button', { name: /move widget/i })).toBeNull()
       expect(screen.queryByRole('button', { name: /resize widget/i })).toBeNull()
     })
 
@@ -454,6 +452,26 @@ describe('WidgetFrame (Story 3.2)', () => {
       fireEvent.keyDown(region, { key: 'ArrowRight', shiftKey: true })
       // Already at w=4 → no change → no callback (clamp early-returns).
       expect(onGeo).not.toHaveBeenCalled()
+    })
+
+    it('arrows on the focused resize handle resize without Shift', () => {
+      const onGeometryChange = vi.fn()
+      render(
+        withDndAndRouter(
+          <WidgetFrame
+            entry={metricsAt(0, 0)}
+            dataSource={collection}
+            dashboardId="dash-1"
+            editMode
+            onGeometryChange={onGeometryChange}
+          />,
+        ),
+      )
+      const { w, h } = metricsAt(0, 0)
+      fireEvent.keyDown(screen.getByRole('button', { name: /resize widget/i }), {
+        key: 'ArrowRight',
+      })
+      expect(onGeometryChange).toHaveBeenCalledExactlyOnceWith(metricsAt(0, 0).id, { x: 0, y: 0, w: w + 1, h })
     })
 
     it('ArrowRight at max position (clamp) does not fire onGeometryChange', () => {

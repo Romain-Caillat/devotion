@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ROW_HEIGHT_PX, snapDragDelta } from './useGridGeometry'
+import { placeWidget, ROW_HEIGHT_PX, snapDragDelta } from './useGridGeometry'
 
 describe('snapDragDelta', () => {
   // Pick round-numbered cell metrics so the tests read cleanly:
@@ -81,5 +81,34 @@ describe('snapDragDelta', () => {
       'move',
     )
     expect(out).toEqual({ x: 2, y: 2, w: 2, h: 2 })
+  })
+})
+
+describe('placeWidget', () => {
+  const at = (id: string, x: number, y: number, w = 1, h = 1) => ({ id, x, y, w, h })
+
+  it('swaps two neighbours of the same size', () => {
+    const next = placeWidget([at('a', 0, 0), at('b', 3, 0)], 'a', { x: 3, y: 0, w: 1, h: 1 })
+    expect(next).toEqual([at('a', 3, 0), at('b', 0, 0)])
+  })
+
+  it('moves every covered widget aside, and leaves the others untouched', () => {
+    const far = at('far', 9, 5)
+    const next = placeWidget([at('a', 0, 0), at('b', 3, 0), at('c', 0, 1), far], 'a', {
+      x: 0,
+      y: 0,
+      w: 2,
+      h: 2,
+    })!
+    const cells = next.flatMap((e) =>
+      Array.from({ length: e.w * 3 * e.h }, (_, i) => `${e.x + (i % (e.w * 3))},${e.y + Math.floor(i / (e.w * 3))}`),
+    )
+    expect(new Set(cells).size).toBe(cells.length)
+    expect(next[3]).toBe(far)
+  })
+
+  it('refuses a move that leaves another widget no room', () => {
+    const full = [0, 4, 8].map((y) => at(`w${y}`, 0, y, 4, 4))
+    expect(placeWidget([...full.slice(0, 2), at('w8', 0, 8, 4, 3)], 'w8', { x: 0, y: 6, w: 4, h: 3 })).toBeNull()
   })
 })
