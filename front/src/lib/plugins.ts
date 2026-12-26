@@ -51,6 +51,7 @@ export type PluginPart =
   | { type: 'log'; label: PluginText; lines: string[] }
   | { type: 'section'; title: PluginText; items: PluginPart[] }
   | { type: 'buttons'; action: string; key: string | null; items: { label: PluginText; icon: PluginIcon | null; value: unknown }[] }
+  | ({ type: 'dial'; src: string; alt: PluginText } & Bound)
   | ({ type: 'slider'; min: number; max: number; value: number } & Bound)
   | ({ type: 'toggle'; value: boolean } & Bound)
   | ({ type: 'text'; value: string } & Bound)
@@ -83,6 +84,8 @@ function labelled<T>(v: unknown, make: (item: Record<string, unknown>, label: Pl
  *  nothing. */
 const PICTURE = /^data:image\/(svg\+xml|png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/
 
+const picture = (v: unknown): v is string => typeof v === 'string' && PICTURE.test(v)
+
 function parsePart(raw: Record<string, unknown>, depth: number): PluginPart | null {
   const label = text(raw.label)
   switch (raw.type) {
@@ -91,9 +94,7 @@ function parsePart(raw: Record<string, unknown>, depth: number): PluginPart | nu
       return said === null ? null : { type: 'status', tone: TONES.find((x) => x === raw.tone) ?? 'neutral', text: said }
     }
     case 'image':
-      return typeof raw.src === 'string' && PICTURE.test(raw.src)
-        ? { type: 'image', src: raw.src, alt: text(raw.alt) ?? '' }
-        : null
+      return picture(raw.src) ? { type: 'image', src: raw.src, alt: text(raw.alt) ?? '' } : null
     case 'stats':
       return {
         type: 'stats',
@@ -125,6 +126,8 @@ function parsePart(raw: Record<string, unknown>, depth: number): PluginPart | nu
   const bound = { action, key, label }
   const { value, min, max } = raw
   switch (raw.type) {
+    case 'dial':
+      return picture(raw.src) ? { type: 'dial', ...bound, src: raw.src, alt: text(raw.alt) ?? '' } : null
     case 'slider':
       return typeof value === 'number' && typeof min === 'number' && typeof max === 'number' && min < max
         ? { type: 'slider', ...bound, value, min, max }

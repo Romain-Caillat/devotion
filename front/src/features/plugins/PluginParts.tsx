@@ -16,6 +16,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { pluginText, type PluginIcon, type PluginPart, type PluginText } from '@/lib/plugins'
 import { cn } from '@/lib/utils'
+import { PluginDial } from './PluginDial'
 
 export type RunAction = (action: string, key: string | null, value: unknown) => Promise<void>
 
@@ -96,6 +97,8 @@ function Part({ part, run }: { part: PluginPart; run: RunAction }) {
       )
     case 'buttons':
       return <Buttons part={part} run={run} />
+    case 'dial':
+      return <PluginDial part={part} run={run} />
     case 'slider':
       return <Slider key={part.value} part={part} run={run} />
     case 'toggle':

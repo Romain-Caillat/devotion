@@ -21,8 +21,8 @@ describe('parsePanels', () => {
     for (const nothing of [null, 'x', [], {}, { panels: 3 }]) expect(parsePanels(nothing)).toEqual({})
   })
 
-  it('only takes pictures carried in the answer', () => {
-    const image = (src: string) => parts({ type: 'image', src, alt: 'x' }).length
+  it.each(['image', 'dial'])('only takes pictures carried in the answer (%s)', (type) => {
+    const image = (src: string) => parts({ type, src, alt: 'x', action: 'input', label: 'Knob' }).length
     expect(image('data:image/svg+xml;base64,PHN2Zy8+')).toBe(1)
     for (const src of [
       'https://spy.example/pixel.png',

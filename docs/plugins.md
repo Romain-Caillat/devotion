@@ -73,6 +73,7 @@ A panel is a list of parts. One that is unknown or incomplete is left out.
 | `log` | `label`, `lines` |
 | `section` | `title`, `items` (parts; one level) |
 | `buttons` | `action`, `key?`, `items`: `label`, `icon?`, `value` |
+| `dial` | `action`, `key?`, `label`, `src`, `alt` (as `image`): a round screen in a ring that turns |
 | `slider` | `action`, `key?`, `label`, `min`, `max`, `value` |
 | `toggle` | `action`, `key?`, `label`, `value` (boolean) |
 | `text` | `action`, `key?`, `label`, `value` |
@@ -81,6 +82,11 @@ A panel is a list of parts. One that is unknown or incomplete is left out.
 | `order` | `action`, `key?`, `label`, `items`: `id`, `label`, `on`; sends the whole list of `{id, on}` |
 
 Icons: `rotate-left`, `rotate-right`, `tap`, `left`, `right`, `up`, `down`, `download`.
+
+A `dial` sends `{"kind": "turn", "value": n}` (notches, -20 to 20, clockwise is positive),
+`{"kind": "swipe", "value": "left" | "right" | "up" | "down"}` (the way the finger went) or
+`{"kind": "tap"}`. One message at a time, in order, about six a second at most; turns add up
+meanwhile. Its picture should be a disc that fills the square.
 
 A control shows what was chosen at once, then what the plugin sends next. After a refusal it goes
 back to the last state received.

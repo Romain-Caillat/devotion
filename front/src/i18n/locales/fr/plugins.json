@@ -43,6 +43,9 @@
     "loading": "Chargement des plugins…",
     "none": "Aucun plugin actif. Ajoutez-en un dans Réglages, Plugins."
   },
+  "dial": {
+    "hint": "Tournez l'anneau, ou appuyez sur plus et moins. Glissez sur l'écran, ou utilisez les flèches. Touchez-le, ou appuyez sur Entrée."
+  },
   "order": {
     "up": "Monter {{name}}",
     "down": "Descendre {{name}}"
