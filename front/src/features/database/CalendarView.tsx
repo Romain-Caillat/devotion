@@ -37,6 +37,7 @@ import { DatePropertyPicker } from './DatePropertyPicker'
 import {
   formatUtcDate,
   formatUtcDayKey,
+  moveToDay,
   isSameUtcMonth,
   utcAddMonths,
   utcStartOfCurrentMonth,
@@ -376,7 +377,7 @@ export function CalendarView({
   //     ever have one in-flight drag per entry, so the snapshot is
   //     always present in `.catch` (we deleted it explicitly only on
   //     success).
-  const handleChipDrop = (entryId: string, newIso: string) => {
+  const handleChipDrop = (entryId: string, dayIso: string) => {
     if (readOnly) return
     if (!dateAxisProperty) return
     // Bug-1 guard: a previous drag of this entry is still committing.
@@ -401,10 +402,11 @@ export function CalendarView({
       const parsed = parseISO(currentRaw)
       if (isValid(parsed)) currentDayKey = formatUtcDayKey(parsed)
     }
-    const parsedNew = parseISO(newIso)
+    const parsedNew = parseISO(dayIso)
     if (!isValid(parsedNew)) return
     const newDayKey = formatUtcDayKey(parsedNew)
     if (currentDayKey === newDayKey) return // M14 no-op gate
+    const newIso = moveToDay(currentRaw, dayIso)
     preDragEntriesRef.current.set(entryId, entries)
     refetchSeq.current++
     setEntries((prev) =>

@@ -40,6 +40,7 @@ import { DatePropertyPicker } from './DatePropertyPicker'
 import {
   formatUtcDate,
   formatUtcDayKey,
+  moveToDay,
   utcAddDays,
   utcAddMonths,
   utcAddQuarters,
@@ -436,8 +437,12 @@ export function TimelineView({
 
   // Optimistic write of a new date, rolled back on failure. The caller
   // has already stored the rollback snapshot and armed localDirty.
-  const commitMove = async (entry: Block, newIso: string) => {
+  const commitMove = async (entry: Block, dayIso: string) => {
     if (!dateAxisProperty) return
+    const newIso = moveToDay(
+      (entry.properties.values as Record<string, unknown> | undefined)?.[dateAxisProperty.name],
+      dayIso,
+    )
     const entryId = entry.id
     refetchSeq.current++
     setEntries((prev) =>
@@ -456,7 +461,7 @@ export function TimelineView({
           : e,
       ),
     )
-    const dateLabel = formatUtcDate(new Date(newIso), 'd MMMM yyyy')
+    const dateLabel = formatUtcDate(new Date(dayIso), 'd MMMM yyyy')
     setAnnouncement(
       t('calendar.movedEntry', { title: blockTitle(entry, t('common:untitled')), date: dateLabel }),
     )

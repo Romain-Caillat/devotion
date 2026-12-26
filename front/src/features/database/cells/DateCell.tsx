@@ -5,10 +5,12 @@ import { useTranslation } from 'react-i18next'
 import { Calendar } from '@/components/ui/calendar'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { dateFnsLocale } from '@/lib/format'
+import { timedInstant, toWireDate } from '../calendarDate'
 
 interface DateCellProps {
   value: unknown
-  /** Emits a UTC ISO 8601 string (`2026-05-01T00:00:00Z`) or `null`. */
+  /** Emits a UTC ISO 8601 string (`2026-05-01T00:00:00Z`, or the picked
+   * day at the value's own time) or `null`. */
   onCommit: (next: string | null) => void
   ariaLabel: string
   alwaysEditing?: boolean
@@ -41,20 +43,19 @@ export function DateCell({ value, onCommit, ariaLabel, alwaysEditing }: DateCell
     if (!selected) {
       onCommit(null)
     } else {
-      // Commit as UTC midnight on the selected date so the backend
+      const [y, m, d] = [selected.getFullYear(), selected.getMonth(), selected.getDate()]
+      // A value with a time keeps it: only the day was picked. Otherwise
+      // commit UTC midnight on the selected date, so the backend
       // canonicalization is a no-op and the wire value matches the
       // stored value verbatim.
-      const utc = new Date(
-        Date.UTC(
-          selected.getFullYear(),
-          selected.getMonth(),
-          selected.getDate(),
-          0,
-          0,
-          0,
+      const time = timedInstant(value)
+      onCommit(
+        toWireDate(
+          time
+            ? new Date(y, m, d, time.getHours(), time.getMinutes(), time.getSeconds())
+            : new Date(Date.UTC(y, m, d)),
         ),
       )
-      onCommit(utc.toISOString().replace(/\.\d{3}Z$/, 'Z'))
     }
     if (!alwaysEditing) setOpen(false)
   }

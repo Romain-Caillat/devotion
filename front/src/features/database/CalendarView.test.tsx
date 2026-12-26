@@ -335,9 +335,12 @@ describe('CalendarView', () => {
   // Notion-style: drag a chip onto a different cell → optimistic
   // update + PATCH the date axis property + rollback on failure.
   describe('drag-and-drop reschedule', () => {
-    it('drops a chip on a different cell and PATCHes the new date', async () => {
-      const original = makeEntry('e1', 'Movable', { Due: '2026-04-15T00:00:00Z' })
-      const updated = makeEntry('e1', 'Movable', { Due: '2026-04-22T00:00:00Z' })
+    it.each([
+      ['the new date', '2026-04-15T00:00:00Z', '2026-04-22T00:00:00Z'],
+      ['the new date at the same time', '2026-04-15T07:25:00Z', '2026-04-22T07:25:00Z'],
+    ])('drops a chip on a different cell and PATCHes %s', async (_, from, to) => {
+      const original = makeEntry('e1', 'Movable', { Due: from })
+      const updated = makeEntry('e1', 'Movable', { Due: to })
       vi.mocked(listFilteredCollectionEntries).mockResolvedValue([original])
       vi.mocked(updateEntryValues).mockResolvedValue(updated)
       render(
@@ -363,7 +366,7 @@ describe('CalendarView', () => {
 
       await waitFor(() => {
         expect(updateEntryValues).toHaveBeenCalledWith('e1', {
-          Due: '2026-04-22T00:00:00Z',
+          Due: to,
         })
       })
       // No navigate (drag, not click).

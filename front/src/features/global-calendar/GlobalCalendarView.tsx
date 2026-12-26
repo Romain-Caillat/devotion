@@ -42,6 +42,8 @@ import { OPTION_COLOR_CLASSES } from '@/features/database/optionColors'
 import {
   formatUtcDate,
   formatUtcDayKey,
+  moveToDay,
+  toWireDate,
   isSameUtcMonth,
   utcAddDays,
   utcAddMonths,
@@ -131,8 +133,8 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
       const r = await queryAcrossDatabases({
         tags: CALENDAR_TAGS,
         conditions: [
-          { kind: 'date', op: 'gte', value: wireDate(range.from) },
-          { kind: 'date', op: 'lt', value: wireDate(range.to) },
+          { kind: 'date', op: 'gte', value: toWireDate(range.from) },
+          { kind: 'date', op: 'lt', value: toWireDate(range.to) },
         ],
       })
       if (!mountedRef.current || seq !== querySeq.current) return
@@ -165,8 +167,8 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
       // A day of slack either side: timed events land on the reader's
       // local day, which may differ from their UTC day.
       const r = await listExternalEvents(
-        wireDate(utcAddDays(range.from, -1)),
-        wireDate(utcAddDays(range.to, 1)),
+        toWireDate(utcAddDays(range.from, -1)),
+        toWireDate(utcAddDays(range.to, 1)),
       )
       if (!mountedRef.current || seq !== externalSeq.current) return
       setExternal(r)
@@ -255,13 +257,15 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
     const origin = view.entryOf.get(row.id)
     return origin !== undefined && !origin.protected && writable.has(origin.databaseId)
   }
-  const reschedule = async (rowId: string, newIso: string) => {
+  const reschedule = async (rowId: string, dayIso: string) => {
     const origin = view.entryOf.get(rowId)
     if (!origin || origin.protected || !writable.has(origin.databaseId)) return
     try {
-      await updateEntryValues(origin.entryId, { [origin.property]: newIso })
+      await updateEntryValues(origin.entryId, {
+        [origin.property]: moveToDay(origin.date, dayIso),
+      })
       if (!mountedRef.current) return
-      toast.success(t('movedTo', { date: formatUtcDate(new Date(newIso), 'd MMMM yyyy') }))
+      toast.success(t('movedTo', { date: formatUtcDate(new Date(dayIso), 'd MMMM yyyy') }))
       void refetch()
     } catch (err) {
       toast.error(layoutErrorMessage(err, t('errors.reschedule'), 'globalCalendar'))
@@ -497,6 +501,8 @@ interface RowOrigin {
   property: string
   /** Encrypted: only its hint is known here, so it is opened, never moved. */
   protected: boolean
+  /** The stored value, time included. */
+  date: string
 }
 
 interface ShownExternal {
@@ -571,6 +577,7 @@ function buildRows(
       databaseId: m.databaseId,
       property: m.property,
       protected: m.protected === true,
+      date: m.valueDate,
     })
     rows.push(syntheticRow(rowId, m.databaseId, m.entryTitle, m.valueDate, option.name, rows.length))
   }
@@ -638,13 +645,13 @@ function externalDays(ev: ExternalEvent): string[] {
   if (!ev.allDay) {
     const d = new Date(ev.start)
     if (Number.isNaN(d.getTime())) return []
-    return [wireDate(new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())))]
+    return [toWireDate(new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())))]
   }
   const start = new Date(ev.start).getTime()
   const end = new Date(ev.end).getTime()
   if (Number.isNaN(start)) return []
   const count = Math.min(MAX_SPAN_DAYS, Math.max(1, Math.round((end - start) / DAY_MS)))
-  return Array.from({ length: count }, (_, i) => wireDate(new Date(start + i * DAY_MS)))
+  return Array.from({ length: count }, (_, i) => toWireDate(new Date(start + i * DAY_MS)))
 }
 
 function describeWhen(ev: ExternalEvent): string {
@@ -675,11 +682,6 @@ function describeWhen(ev: ExternalEvent): string {
 
 function loadError(err: unknown): string {
   return layoutErrorMessage(err, i18n.t('globalCalendar:errors.load'), 'globalCalendar')
-}
-
-/** Whole-second UTC instant, the storage convention of Date values. */
-function wireDate(d: Date): string {
-  return d.toISOString().replace(/\.\d{3}Z$/, 'Z')
 }
 
 function rowIdOf(m: GlobalMatch): string {
