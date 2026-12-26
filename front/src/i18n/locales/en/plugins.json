@@ -43,6 +43,9 @@
     "loading": "Loading plugins…",
     "none": "No plugin is on. Add one in Settings, Plugins."
   },
+  "dial": {
+    "hint": "Turn the ring, or press plus and minus. Swipe the screen, or use the arrows. Tap it, or press Enter."
+  },
   "order": {
     "up": "Move {{name}} up",
     "down": "Move {{name}} down"
