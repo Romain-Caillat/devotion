@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
@@ -31,9 +31,11 @@ import { parseSchema } from './schema'
 import { useBlockChangeSubscription } from '@/lib/useBlockChangeSubscription'
 import { useDebouncedEffect } from '@/lib/useDebouncedEffect'
 import { ShareDialog, useEffectiveRole } from '@/features/permissions'
+import { ReadOnlyBadge } from '@/components/ReadOnlyBadge'
+import { GuestBaseContext } from '@/lib/entryPath'
 import { Button } from '@/components/ui/button'
-import { effectiveAtLeast } from '@/lib/types'
-import { nativeViewSource, ViewSourceContext, type ViewSource } from './viewSource'
+import { effectiveAtLeast, isConfirmedReader } from '@/lib/types'
+import { nativeViewSource, readerViewSource, ViewSourceContext, type ViewSource } from './viewSource'
 import { DatabaseMenu } from './DatabaseMenu'
 import { DROP_DATABASE_ATTR, openDocumentCapture } from '@/features/documents/captureStore'
 import { useIsOffline } from '@/features/offline/useOffline'
@@ -120,7 +122,7 @@ interface DatabaseViewProps {
 
 export function DatabaseView({
   onPageCreated,
-  readOnly = false,
+  readOnly: readOnlyProp = false,
   blockId,
   embedded = false,
   notFoundFallback,
@@ -145,6 +147,10 @@ export function DatabaseView({
   // follow its host page (the role on the linked view itself).
   const effectiveRole = useEffectiveRole(linkedViewId ? (collection?.id ?? null) : (id ?? null))
   const pageRole = useEffectiveRole(linkedViewId ?? null)
+  // Anything a guest reaches is read-only, a database inside a page too.
+  const guest = useContext(GuestBaseContext) !== null
+  const reader = isConfirmedReader(effectiveRole)
+  const readOnly = readOnlyProp || guest || reader
   const canShare = effectiveAtLeast(effectiveRole, 'admin')
   // Managing views and remembering the open one are writes: offered to
   // editors only, never on the read-only guest surface. A linked view
@@ -403,7 +409,7 @@ export function DatabaseView({
     if (!linkedViewId) return null
     return {
       saveConfig: (viewBlock, config) => updateLinkedViewConfig(viewBlock.id, config),
-      canEditConfig: !readOnly && effectiveAtLeast(pageRole, 'editor'),
+      canEditConfig: !readOnlyProp && !guest && effectiveAtLeast(pageRole, 'editor'),
       canEditSchema: !readOnly && effectiveAtLeast(effectiveRole, 'editor'),
       openSource: () => {
         if (!collectionIdForSource) return
@@ -414,14 +420,14 @@ export function DatabaseView({
         )
       },
     }
-  }, [linkedViewId, readOnly, pageRole, effectiveRole, collectionIdForSource])
+  }, [linkedViewId, readOnly, readOnlyProp, guest, pageRole, effectiveRole, collectionIdForSource])
 
   // platform/work-offline — changing a database's structure (columns,
   // views, view settings) needs the network: offline, every such
   // control is disabled with one reason, decided here for the five
   // views and the shared header.
   const offline = useIsOffline()
-  const baseSource = linkedSource ?? nativeViewSource
+  const baseSource = linkedSource ?? (readOnly ? readerViewSource : nativeViewSource)
   const source: ViewSource = useMemo(
     () =>
       offline
@@ -568,8 +574,9 @@ export function DatabaseView({
     >
       {/* `nest-in-pages` — no Share trigger inline; the surface has no page
           chrome at all when embedded. Sharing stays a full-page action. */}
-      {!embedded && id && (canShare || canSetOffline) && (
+      {!embedded && id && (canShare || canSetOffline || (reader && !guest)) && (
         <div className="flex items-center justify-end gap-1 px-4 pt-2 md:px-12">
+          {reader && !guest && <ReadOnlyBadge />}
           {canShare && (
             <Button
               variant="ghost"

@@ -24,7 +24,7 @@ import {
 } from '@/lib/api'
 import {
   ALL_BEHAVIORAL_TAGS,
-  ALL_DECORATORS,
+  OFFERED_DECORATORS,
   ALL_PROPERTY_TYPES,
   ALL_SEMANTIC_TAGS,
   DISABLED_PROPERTY_TYPES,
@@ -118,7 +118,7 @@ export function PropertyEditor({
 }: PropertyEditorProps) {
   const { t } = useTranslation(['database', 'common'])
   const isEditMode = editingProperty != null
-  const { structureLocked } = useViewSource()
+  const { canEditSchema, structureLocked } = useViewSource()
 
   const [open, setOpen] = useState(false)
   // "Edit property" from the header menu: the editor takes focus, so
@@ -230,7 +230,7 @@ export function PropertyEditor({
       (p) => p.name.toLowerCase() === trimmed.toLowerCase(),
     )
     if (duplicate) return t('propertyEditor.errors.duplicateName')
-    if (DISABLED_PROPERTY_TYPES.has(type)) return t('propertyEditor.errors.typeUnsupported')
+    if (!isEditMode && DISABLED_PROPERTY_TYPES.has(type)) return t('propertyEditor.errors.typeUnsupported')
     // Story 2.10 — Relation MUST have a target. Backend rejects this
     // too (AC1.1); the local check saves a useless round-trip.
     if (type === 'relation' && !targetCollectionId) {
@@ -352,6 +352,9 @@ export function PropertyEditor({
 
   // platform/work-offline — offline, the header keeps its name but opens
   // nothing, and "Add property" stays visible, disabled, with the reason.
+  // A reader's empty view: nothing to add here.
+  if (!isEditMode && !canEditSchema && !structureLocked?.schema) return null
+
   if (structureLocked) {
     return isEditMode ? (
       <LockedControl reason={structureLocked.reason} className="w-full">
@@ -579,7 +582,7 @@ export function PropertyEditor({
                 />
                 <TagChipField
                   legend={t('propertyEditor.decorators')}
-                  options={ALL_DECORATORS}
+                  options={OFFERED_DECORATORS}
                   labels={decorator.labels}
                   descriptions={decorator.descriptions}
                   selected={decorators}

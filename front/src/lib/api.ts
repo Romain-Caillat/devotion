@@ -1726,6 +1726,21 @@ export function updateEntryValues(
 }
 
 /**
+ * "Make ordinary": the only write that may put a readable value where a
+ * protected one is. Every other one is refused by the server.
+ */
+export function writeOrdinaryValue(
+  entryId: string,
+  property: string,
+  clear: unknown,
+): Promise<Block> {
+  return request<Block>(`/blocks/${entryId}/values`, {
+    method: 'PATCH',
+    body: { values: { [property]: clear }, makeOrdinary: true },
+  })
+}
+
+/**
  * platform/work-offline — a value the server held and a write overwrote
  * although it was not the one the edit was made on (last writer wins).
  * `cell` is the column name, or `title` for a page title.
@@ -2838,6 +2853,9 @@ export interface GlobalMatch {
   /** Decimal string: never a float. */
   valueNumber?: string
   valueText?: string
+  /** The cell is encrypted: the value above is its clear hint only, never
+   *  to be written back. */
+  protected?: boolean
 }
 
 export interface GlobalQueryResult {

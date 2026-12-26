@@ -619,6 +619,10 @@ pub struct UpdateEntryValuesBody {
     /// writer wins) and reported in `superseded`.
     #[serde(default)]
     pub base: Option<serde_json::Map<String, serde_json::Value>>,
+    /// The person asked to make a protected value readable again. Without
+    /// it, a readable value never replaces a protected one.
+    #[serde(default)]
+    pub make_ordinary: bool,
 }
 
 /// `POST /api/blocks/{id}/entries`
@@ -704,6 +708,7 @@ pub async fn update_entry_values(
         entry_id,
         body.values,
         body.base,
+        body.make_ordinary,
         author,
     )
     .await?;

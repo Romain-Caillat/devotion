@@ -63,5 +63,9 @@
   "appUpdate": {
     "available": "New version available",
     "reload": "Reload"
+  },
+  "readOnly": {
+    "label": "Read only",
+    "hint": "You can read this but not change it. Its owner can give you more rights."
   }
 }

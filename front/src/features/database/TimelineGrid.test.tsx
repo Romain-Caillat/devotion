@@ -1,7 +1,16 @@
 import { render, screen } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
-import { TimelineGrid, LANE_WIDTH_PX, type TimelineZoom } from './TimelineGrid'
+import { TimelineGrid, LANE_WIDTH_PX, moveByZoomUnits, type TimelineZoom } from './TimelineGrid'
 import type { Block, Property } from '@/lib/types'
+
+it('moves by a month or a quarter without losing the day', () => {
+  const move = (iso: string, zoom: TimelineZoom, n: number) =>
+    moveByZoomUnits(new Date(iso), zoom, n).toISOString().slice(0, 10)
+  expect(move('2026-04-15T00:00:00Z', 'month', 1)).toBe('2026-05-15')
+  expect(move('2026-01-31T00:00:00Z', 'month', 1)).toBe('2026-02-28')
+  expect(move('2026-02-10T00:00:00Z', 'quarter', -1)).toBe('2025-11-10')
+  expect(move('2026-04-15T00:00:00Z', 'week', 1)).toBe('2026-04-22')
+})
 
 const dateProp: Property = { name: 'Due', type: 'date' }
 

@@ -167,9 +167,10 @@ const PROPERTY_TYPE_DEFS = [
   { id: 'date', disabled: false },
   { id: 'boolean', disabled: false },
   { id: 'select', disabled: false },
-  { id: 'multi-select', disabled: false },
+  // No editor yet: not offered for a new column, existing ones stay.
+  { id: 'multi-select', disabled: true },
   { id: 'relation', disabled: false },
-  { id: 'file', disabled: false },
+  { id: 'file', disabled: true },
   { id: 'formula', disabled: false },
   { id: 'rollup', disabled: false },
   { id: 'api-embed', disabled: true },
@@ -229,6 +230,15 @@ const DECORATOR_DEFS = [
 export type Decorator = (typeof DECORATOR_DEFS)[number]['id']
 
 export const ALL_DECORATORS: readonly Decorator[] = DECORATOR_DEFS.map((d) => d.id)
+
+/**
+ * The decorators offered on screen. The three encryption ones never
+ * encrypted anything and read as if they did: protection is chosen in
+ * its own field. A column that already stores one keeps it.
+ */
+export const OFFERED_DECORATORS: readonly Decorator[] = ALL_DECORATORS.filter(
+  (d) => d !== 'zero-knowledge' && !d.startsWith('encrypted-'),
+)
 
 /**
  * Behavioral tags mirror `devotion_shared::models::property::BehavioralTag`.
@@ -858,4 +868,13 @@ export function relationAtLeast(a: Relation, b: Relation): boolean {
 export function effectiveAtLeast(role: EffectiveRole, threshold: Relation): boolean {
   if (role === 'none') return false
   return relationAtLeast(role, threshold)
+}
+
+/**
+ * The server said this person reads without editing. Never true on
+ * `'none'`: that is also what an unanswered question looks like (loading,
+ * offline), and not knowing a role must not lock anyone out of their work.
+ */
+export function isConfirmedReader(role: EffectiveRole): boolean {
+  return role !== 'none' && !relationAtLeast(role, 'editor')
 }

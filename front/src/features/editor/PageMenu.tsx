@@ -1,9 +1,19 @@
 import { MoreHorizontal, Download, Upload, MoveHorizontal, History } from 'lucide-react'
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
 import type { PageWidth } from '@/lib/types'
 import { escapeHtml } from './PlateEditor'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -19,8 +29,10 @@ interface PageMenuProps {
   title: string
   onExportMarkdown: () => string
   onExportHtml: () => string
-  onImportMarkdown: (markdown: string) => void
-  onImportHtml: (html: string) => void
+  /** The page takes no change: no import. */
+  readOnly?: boolean
+  onImportMarkdown: (markdown: string) => Promise<void> | void
+  onImportHtml: (html: string) => Promise<void> | void
   /** Omitted → the width toggle is hidden (read-only pages). */
   pageWidth?: PageWidth
   onPageWidthChange?: (width: PageWidth) => void
@@ -31,12 +43,14 @@ interface PageMenuProps {
 /**
  * Three-dot menu in the page header exposing import/export actions.
  * - Export: serializes current page content to markdown, html, or triggers print for PDF
- * - Import: reads a .md or .html file and replaces the editor content
+ * - Import: reads a .md or .html file and, once confirmed, replaces the
+ *   editor content
  */
 export function PageMenu({
   title,
   onExportMarkdown,
   onExportHtml,
+  readOnly = false,
   onImportMarkdown,
   onImportHtml,
   pageWidth,
@@ -44,7 +58,8 @@ export function PageMenu({
   onOpenHistory,
 }: PageMenuProps) {
   const importInputRef = useRef<HTMLInputElement>(null)
-  const { t } = useTranslation('editor')
+  const { t } = useTranslation(['editor', 'common'])
+  const [pendingFile, setPendingFile] = useState<File | null>(null)
 
   const downloadFile = (filename: string, content: string, mimeType: string) => {
     const blob = new Blob([content], { type: mimeType })
@@ -99,24 +114,27 @@ ${html}
     importInputRef.current?.click()
   }
 
-  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChosen = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
+    e.target.value = ''
     if (!file) return
+    if (/\.(md|markdown|html?)$/.test(file.name)) setPendingFile(file)
+    else toast.error(t('pageMenu.unsupportedFile'))
+  }
+
+  const handleImport = async (file: File) => {
+    setPendingFile(null)
     try {
       const text = await file.text()
-      if (file.name.endsWith('.md') || file.name.endsWith('.markdown')) {
-        onImportMarkdown(text)
-        toast.success(t('pageMenu.importedMarkdown'))
-      } else if (file.name.endsWith('.html') || file.name.endsWith('.htm')) {
-        onImportHtml(text)
+      if (/\.html?$/.test(file.name)) {
+        await onImportHtml(text)
         toast.success(t('pageMenu.importedHtml'))
       } else {
-        toast.error(t('pageMenu.unsupportedFile'))
+        await onImportMarkdown(text)
+        toast.success(t('pageMenu.importedMarkdown'))
       }
     } catch {
       toast.error(t('pageMenu.importFailed'))
-    } finally {
-      if (importInputRef.current) importInputRef.current.value = ''
     }
   }
 
@@ -177,23 +195,54 @@ ${html}
               {t('pageMenu.pdf')}
             </DropdownMenuItem>
           </DropdownMenuGroup>
-          <DropdownMenuSeparator />
-          <DropdownMenuGroup>
-            <DropdownMenuLabel>{t('pageMenu.import')}</DropdownMenuLabel>
-            <DropdownMenuItem onClick={handleImportClick}>
-              <Upload size={14} className="mr-2" />
-              {t('pageMenu.importFile')}
-            </DropdownMenuItem>
-          </DropdownMenuGroup>
+          {!readOnly && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>{t('pageMenu.import')}</DropdownMenuLabel>
+                <DropdownMenuItem onClick={handleImportClick}>
+                  <Upload size={14} className="mr-2" />
+                  {t('pageMenu.importFile')}
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
       <input
         ref={importInputRef}
         type="file"
         accept=".md,.markdown,.html,.htm"
-        onChange={handleImportFile}
+        onChange={handleFileChosen}
         className="hidden"
+        data-testid="page-import-input"
       />
+      <AlertDialog
+        open={pendingFile !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingFile(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('pageMenu.importConfirmTitle')}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t('pageMenu.importConfirmBody', { file: pendingFile?.name ?? '' })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('common:actions.cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                if (pendingFile) void handleImport(pendingFile)
+              }}
+            >
+              {t('pageMenu.importConfirm')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   )
 }

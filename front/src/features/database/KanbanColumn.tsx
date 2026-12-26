@@ -14,7 +14,7 @@ interface KanbanColumnProps {
   entries: Block[]
   schema: Property[]
   groupProperty: Property
-  onAddEntry: () => void
+  onAddEntry?: () => void
   orphan?: boolean
   isInlineNewOpen?: boolean
   inlineNewSlot?: React.ReactNode

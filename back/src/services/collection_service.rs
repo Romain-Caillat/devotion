@@ -1,5 +1,5 @@
 use crate::db::blocks::{self, BlockRow};
-use crate::error::AppError;
+use crate::error::{AppError, Refusal};
 use crate::services::history_service;
 use crate::services::permission_service::{self, PermissionGraph};
 use crate::services::protected_value;
@@ -988,7 +988,7 @@ pub async fn update_entry_values(
     raw_values: serde_json::Map<String, serde_json::Value>,
     author: Uuid,
 ) -> Result<BlockRow, AppError> {
-    update_entry_values_from(pool, entry_id, raw_values, None, author)
+    update_entry_values_from(pool, entry_id, raw_values, None, false, author)
         .await
         .map(|(row, _)| row)
 }
@@ -1118,6 +1118,7 @@ pub async fn update_entry_values_from(
     entry_id: Uuid,
     raw_values: serde_json::Map<String, serde_json::Value>,
     base: Option<serde_json::Map<String, serde_json::Value>>,
+    make_ordinary: bool,
     author: Uuid,
 ) -> Result<(BlockRow, Vec<Superseded>), AppError> {
     // Validation reads happen before the transaction: no pool
@@ -1183,6 +1184,9 @@ pub async fn update_entry_values_from(
         .and_then(|v| v.as_object())
         .cloned()
         .unwrap_or_default();
+    if !make_ordinary {
+        ensure_no_clear_over_envelope(&merged, &canonical)?;
+    }
     let mut superseded: Vec<Superseded> = Vec::new();
     for (key, mut value) in canonical {
         if let Some(b) = base.get(&key) {
@@ -1679,6 +1683,32 @@ fn ensure_no_clear_value_in_protected(
             return Err(AppError::ValidationError(format!(
                 "Invalid value for '{key}': this column is protected, send an encrypted value"
             )));
+        }
+    }
+    Ok(())
+}
+
+/// access/refuse-clear-over-protected — a single value may be protected
+/// in an ordinary column. A readable value written over it (a drag, an
+/// import, a stale screen) would put on the server what the person hid:
+/// only "make ordinary" may do it, and it says so. Emptying the cell
+/// reveals nothing and stays allowed.
+fn ensure_no_clear_over_envelope(
+    current: &serde_json::Map<String, serde_json::Value>,
+    values: &serde_json::Map<String, serde_json::Value>,
+) -> Result<(), AppError> {
+    for (key, value) in values {
+        if value.is_null() || protected_value::is_envelope(value) {
+            continue;
+        }
+        if current.get(key).is_some_and(protected_value::is_envelope) {
+            return Err(AppError::Refused(
+                Refusal::new(
+                    "VALIDATION_ERROR_VALUE_PROTECTED",
+                    format!("'{key}' holds a protected value: a readable one cannot replace it"),
+                )
+                .with("column", key.as_str()),
+            ));
         }
     }
     Ok(())

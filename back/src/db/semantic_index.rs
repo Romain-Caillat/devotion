@@ -152,6 +152,22 @@ pub async fn alive_titles(
     .await?)
 }
 
+/// `(entry id, column)` of the encrypted cells of these entries.
+pub async fn protected_cells(pool: &PgPool, ids: &[Uuid]) -> Result<Vec<(Uuid, String)>, AppError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(sqlx::query_as(
+        "SELECT b.id, cell.key FROM blocks b \
+         CROSS JOIN LATERAL jsonb_each(CASE jsonb_typeof(b.properties->'values') \
+             WHEN 'object' THEN b.properties->'values' ELSE '{}'::jsonb END) cell \
+         WHERE b.id = ANY($1) AND jsonb_typeof(cell.value) = 'object' AND cell.value ? 'ct'",
+    )
+    .bind(ids)
+    .fetch_all(pool)
+    .await?)
+}
+
 /// `(id, properties)` of these alive collections, in id order.
 pub async fn alive_collection_properties(
     pool: &PgPool,

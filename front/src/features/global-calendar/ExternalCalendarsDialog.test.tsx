@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ApiError,
@@ -106,6 +106,9 @@ describe('ExternalCalendarsDialog', () => {
     expect(screen.queryByRole('alert')).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove Work' }))
+    const confirm = await screen.findByRole('alertdialog', { name: 'Remove "Work"?' })
+    expect(deleteExternalCalendar).not.toHaveBeenCalled()
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Remove' }))
     await waitFor(() => expect(deleteExternalCalendar).toHaveBeenCalledWith('c1'))
     expect(await screen.findByText('No external calendar yet.')).toBeInTheDocument()
     expect(onChanged).toHaveBeenCalledTimes(2)
@@ -130,6 +133,8 @@ describe('ExternalCalendarsDialog', () => {
     row.focus()
     fireEvent.keyDown(row, { key: 'F10', shiftKey: true })
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove' }))
+    const confirm = await screen.findByRole('alertdialog')
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Remove' }))
     await waitFor(() => expect(deleteExternalCalendar).toHaveBeenCalledWith('c1'))
   })
 })

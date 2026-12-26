@@ -1139,6 +1139,55 @@ async fn an_envelope_is_stored_opaque_and_only_its_preview_is_indexed() {
 }
 
 #[tokio::test]
+async fn a_readable_value_never_replaces_a_protected_one_unasked() {
+    let Some(env) = setup().await else { return };
+    let p = person(&env).await;
+    let db = database(&env, &p.token).await;
+    let sealed = envelope("secret", Some(json!("2031-05-01T00:00:00Z")));
+    let r = set_values(&env, &p.token, db.entry, json!({ "Expiry": sealed })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+
+    // The calendar's "move to another day": the column is ordinary, only
+    // this value is protected.
+    let clear = json!({ "Expiry": "2031-06-01T00:00:00Z" });
+    let r = set_values(&env, &p.token, db.entry, clear.clone()).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    assert_eq!(r.body["error"]["code"], "VALIDATION_ERROR_VALUE_PROTECTED");
+    let stored: Value =
+        sqlx::query_scalar("SELECT properties->'values'->'Expiry' FROM blocks WHERE id = $1")
+            .bind(db.entry)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(stored["ct"], sealed["ct"], "still encrypted");
+
+    // Another cell of the same entry still saves.
+    let r = set_values(&env, &p.token, db.entry, json!({ "Passport": "x" })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+
+    // Asked for, it is written.
+    let r = call(
+        &env,
+        As::User(&p.token),
+        "PATCH",
+        &format!("/api/blocks/{}/values", db.entry),
+        Some(json!({ "values": clear, "makeOrdinary": true })),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(
+        r.body["data"]["properties"]["values"]["Expiry"],
+        "2031-06-01T00:00:00Z"
+    );
+
+    // A protected cell can still be emptied.
+    let r = set_values(&env, &p.token, db.entry, json!({ "Expiry": sealed })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let r = set_values(&env, &p.token, db.entry, json!({ "Expiry": null })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+}
+
+#[tokio::test]
 async fn keyless_callers_get_the_preview_and_never_the_ciphertext() {
     let Some(env) = setup().await else { return };
     let p = person(&env).await;
@@ -1590,7 +1639,14 @@ async fn lowering_a_column_takes_its_owner_a_fresh_gesture_and_leaves_a_trace() 
             .await
             .unwrap();
     assert_eq!(stored["ct"], envelope("secret", None)["ct"]);
-    let r = set_values(&env, &p.token, db.entry, json!({ "Passport": "12AB34567" })).await;
+    let r = call(
+        &env,
+        As::User(&p.token),
+        "PATCH",
+        &format!("/api/blocks/{}/values", db.entry),
+        Some(json!({ "values": { "Passport": "12AB34567" }, "makeOrdinary": true })),
+    )
+    .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(
         r.body["data"]["properties"]["values"]["Passport"],

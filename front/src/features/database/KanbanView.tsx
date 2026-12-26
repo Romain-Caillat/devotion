@@ -635,7 +635,7 @@ export function KanbanView({
                     entries={column.entries}
                     schema={schema}
                     groupProperty={groupProperty}
-                    onAddEntry={column.onAddEntry}
+                    onAddEntry={readOnly ? undefined : column.onAddEntry}
                     orphan={column.orphan}
                     isInlineNewOpen={column.slotOpen}
                     inlineNewSlot={

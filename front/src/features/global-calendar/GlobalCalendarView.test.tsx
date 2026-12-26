@@ -318,6 +318,15 @@ describe('GlobalCalendarView on a phone', () => {
     )
   })
 
+  it('never offers to move a protected date, even in a writable database', async () => {
+    vi.mocked(queryAcrossDatabases).mockResolvedValue(
+      answer([{ ...match('e-pass', 'Passport', 'db-trips', 'Returns', '2026-04-10T00:00:00Z'), protected: true }]),
+    )
+    renderView()
+    fireEvent.contextMenu(await screen.findByRole('button', { name: /Passport/ }))
+    expect(screen.queryByRole('menuitem', { name: 'Move to another day' })).not.toBeInTheDocument()
+  })
+
   it('keeps a short tap as open, and never offers a move in a read-only database', async () => {
     vi.mocked(queryAcrossDatabases).mockResolvedValue(
       answer([match('e-bday', 'Birthday', 'db-shared', 'On', '2026-04-20T00:00:00Z')]),

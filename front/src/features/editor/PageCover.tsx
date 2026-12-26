@@ -11,6 +11,8 @@ interface PageCoverProps {
   pageId: string
   cover: string | null
   onChange: (coverUrl: string | null) => void
+  /** The image alone, no way to change it. */
+  readOnly?: boolean
 }
 
 /**
@@ -18,7 +20,7 @@ interface PageCoverProps {
  * When no cover is set, shows an "Add cover" button on hover.
  * When a cover is set, shows the image with a Change/Remove overlay on hover.
  */
-export function PageCover({ pageId, cover, onChange }: PageCoverProps) {
+export function PageCover({ pageId, cover, onChange, readOnly = false }: PageCoverProps) {
   const coverSrc = useSignedFileUrl(cover, pageId)
   const [uploading, setUploading] = useState(false)
   const { t } = useTranslation(['editor', 'common'])
@@ -51,6 +53,15 @@ export function PageCover({ pageId, cover, onChange }: PageCoverProps) {
 
   const handleRemove = () => {
     onChange(null)
+  }
+
+  if (readOnly) {
+    if (!cover) return null
+    return (
+      <div className="h-48 overflow-hidden rounded-md">
+        <img src={coverSrc} alt="" className="h-full w-full object-cover" />
+      </div>
+    )
   }
 
   if (!cover) {

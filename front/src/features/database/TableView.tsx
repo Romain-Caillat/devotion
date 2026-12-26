@@ -4,6 +4,7 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import { toast } from 'sonner'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { useEntryPath } from '@/lib/entryPath'
 import { i18n } from '@/i18n'
 import {
   ApiError,
@@ -127,6 +128,7 @@ export function TableView({
   // `platform/adapt-mobile-layout` — a phone gets the entries as cards.
   const isMobile = useIsMobile()
   const navigate = useNavigate()
+  const entryPath = useEntryPath()
 
   // --- Concurrency (Story 2.4 review 2c "dirty-flag") ---
   // Distinguishes "user typed this" from "server / subscription pushed
@@ -606,7 +608,7 @@ export function TableView({
       refetchSeq.current++
       setEntries((prev) => [...prev, created])
       onEntryCreated?.(created)
-      navigate(`/page/${created.id}`)
+      navigate(entryPath(created.id))
     } catch (err) {
       toast.error(databaseErrorText(err, t('table.createEntryFailed')))
     }
@@ -712,32 +714,34 @@ export function TableView({
                     scope="col"
                     className="p-0 text-left text-xs font-medium text-muted-foreground"
                   >
-                    <PropertyEditor
-                      collectionId={collection.id}
-                      existingSchema={schema}
-                      onPropertyAdded={onCollectionUpdated}
-                      editingProperty={property}
-                      onPropertyDeleted={
-                        readOnly || !viewSource.canEditSchema || index === 0
-                          ? undefined
-                          : (updated, deleted) => {
-                              // The server already cleaned the stored
-                              // views: forget it on screen, no save.
-                              setViewConfig((c) => forgetProperty(c, deleted))
-                              onCollectionUpdated(updated)
-                            }
-                      }
-                      headerMenu={
-                        readOnly ? undefined : (
+                    {readOnly ? (
+                      <span className="block truncate px-3 py-2">{property.name}</span>
+                    ) : (
+                      <PropertyEditor
+                        collectionId={collection.id}
+                        existingSchema={schema}
+                        onPropertyAdded={onCollectionUpdated}
+                        editingProperty={property}
+                        onPropertyDeleted={
+                          !viewSource.canEditSchema || index === 0
+                            ? undefined
+                            : (updated, deleted) => {
+                                // The server already cleaned the stored
+                                // views: forget it on screen, no save.
+                                setViewConfig((c) => forgetProperty(c, deleted))
+                                onCollectionUpdated(updated)
+                              }
+                        }
+                        headerMenu={
                           <ColumnHeaderMenu
                             property={property}
                             config={viewConfig}
                             onConfigChange={userChangeViewConfig}
                             canHide={index > 0}
                           />
-                        )
-                      }
-                    />
+                        }
+                      />
+                    )}
                   </th>
                 ))}
               </tr>
@@ -778,6 +782,7 @@ export function TableView({
                       resolvedRelations,
                       collection.id,
                       entryActions,
+                      readOnly,
                       // Header is row 1, entries start at 2; absolute
                       // index across the virtual list, not the visible
                       // window (screen-readers use this to announce
@@ -800,6 +805,7 @@ export function TableView({
                     resolvedRelations,
                     collection.id,
                     entryActions,
+                    readOnly,
                     idx + 2,
                   ),
                 )
@@ -854,6 +860,7 @@ export function TableView({
                               resolvedRelations,
                               collection.id,
                               entryActions,
+                              readOnly,
                               runningIdx,
                             )
                           })}
@@ -921,6 +928,7 @@ function renderRow(
   resolvedRelations: Map<string, Block | null>,
   collectionId: string,
   entryActions: EntryActions,
+  readOnly: boolean,
   ariaRowIndex?: number,
 ) {
   return (
@@ -958,6 +966,7 @@ function renderRow(
                 resolvedRelationTarget={resolvedTarget}
                 sourceEntryId={entry.id}
                 sourceCollectionId={collectionId}
+                readOnly={readOnly}
               />
             )}
           </td>

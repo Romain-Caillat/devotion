@@ -18,12 +18,6 @@ interface MetricsWidgetBodyProps {
   dataSource: Block | null
 }
 
-/** Story 3.3 — soft cap on the v1 client-side aggregate. The server-
- *  side SQL pushdown deferred to Story 3.4 will replace this with an
- *  unbounded aggregate query, at which point the warning copy goes
- *  away. */
-const SOFT_AGG_LIMIT = 1000
-
 /**
  * Story 3.3 — Metrics widget body. Mounts → fetches the source's
  * entries via `listFilteredCollectionEntries(sourceId, EMPTY_CONFIG)`
@@ -31,11 +25,8 @@ const SOFT_AGG_LIMIT = 1000
  * the fetched array, client-side. Renders one large centred number
  * with a small caption ("Sum of Amount").
  *
- * Performance posture: aggregation is client-side at v1 (the perf
- * pass deferred to Story 3.4 introduces a server-side
- * `dashboardData(id)` resolver with SQL pushdown). Collections > 1000
- * entries surface a "first 1000" warning so the user knows the count
- * isn't authoritative until 3.4 lands.
+ * Every entry counts: the list is already here in full, so a figure is
+ * never computed on a part of it.
  */
 function MetricsWidgetBodyImpl({ entry, dataSource }: MetricsWidgetBodyProps) {
   const { t } = useTranslation(['dashboard', 'common'])
@@ -128,23 +119,7 @@ function MetricsWidgetBodyImpl({ entry, dataSource }: MetricsWidgetBodyProps) {
   }
 
   // ---- Aggregate ----
-  const all = entries ?? []
-  const truncated = all.length > SOFT_AGG_LIMIT
-  const sample = truncated ? all.slice(0, SOFT_AGG_LIMIT) : all
-
-  // `count` returns the raw row count (not affected by truncation —
-  // `entries.length` reflects what the resolver returned). `sum` over a
-  // truncated sample is at least a known lower bound of the real sum.
-  // BUT `min`/`max`/`avg` over the first 1000 rows are factually
-  // misleading: the global extremum / average can sit in the unread
-  // tail. Render `'—'` for those three when truncated, with a clearer
-  // warning copy. Fixes review SHOULD finding S3.
-  const aggregateUnreliableWhenTruncated =
-    cfg.aggregate === 'min' || cfg.aggregate === 'max' || cfg.aggregate === 'avg'
-  const value =
-    truncated && aggregateUnreliableWhenTruncated
-      ? null
-      : computeAggregate(sample, cfg.aggregate, cfg.property)
+  const value = computeAggregate(entries ?? [], cfg.aggregate, cfg.property)
   const formatted = formatAggregateValue(value, cfg.aggregate)
   const caption =
     cfg.aggregate === 'count'
@@ -152,11 +127,6 @@ function MetricsWidgetBodyImpl({ entry, dataSource }: MetricsWidgetBodyProps) {
       : cfg.property
         ? t(`metrics.caption.${cfg.aggregate}`, { property: cfg.property })
         : t(`metrics.captionEntries.${cfg.aggregate}`)
-  const truncationWarning = truncated
-    ? aggregateUnreliableWhenTruncated
-      ? t('metrics.tooMany')
-      : t('metrics.firstN', { limit: SOFT_AGG_LIMIT })
-    : null
 
   return (
     <div
@@ -165,9 +135,6 @@ function MetricsWidgetBodyImpl({ entry, dataSource }: MetricsWidgetBodyProps) {
     >
       <div className="text-4xl font-bold">{formatted}</div>
       <div className="text-xs uppercase text-muted-foreground">{caption}</div>
-      {truncationWarning && (
-        <div className="text-[10px] text-muted-foreground">{truncationWarning}</div>
-      )}
     </div>
   )
 }
@@ -207,9 +174,9 @@ function computeAggregate(
     case 'avg':
       return numeric.reduce((a, b) => a + b, 0) / numeric.length
     case 'min':
-      return Math.min(...numeric)
+      return numeric.reduce((a, b) => Math.min(a, b))
     case 'max':
-      return Math.max(...numeric)
+      return numeric.reduce((a, b) => Math.max(a, b))
   }
 }
 

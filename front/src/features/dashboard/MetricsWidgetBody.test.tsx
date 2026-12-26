@@ -171,19 +171,18 @@ describe('MetricsWidgetBody (Story 3.3)', () => {
     expect(await screen.findByText('1,234,567')).toBeInTheDocument()
   })
 
-  it('renders a "first 1000" warning when the source has more than 1000 entries', async () => {
-    const fakes = Array.from({ length: 1001 }, (_, i) => makeRow(`p${i}`, { Amount: 1 }))
-    vi.mocked(listFilteredCollectionEntries).mockResolvedValue(fakes)
-    render(
+  it('computes on every entry, however many there are', async () => {
+    const rows = Array.from({ length: 1500 }, (_, i) => makeRow(`p${i}`, { Amount: i < 1000 ? 1 : -1 }))
+    vi.mocked(listFilteredCollectionEntries).mockResolvedValue(rows)
+    const { rerender } = render(
       <MetricsWidgetBody
         entry={metricsEntry({ config: { aggregate: 'sum', property: 'Amount' } })}
         dataSource={collection}
       />,
     )
-    expect(await screen.findByText(/first 1,000/i)).toBeInTheDocument()
-    // The displayed sum corresponds to the truncated 1000-row sample
-    // (tests render in English).
-    expect(screen.getByText('1,000')).toBeInTheDocument()
+    expect(await screen.findByText('500')).toBeInTheDocument()
+    rerender(<MetricsWidgetBody entry={metricsEntry()} dataSource={collection} />)
+    expect(await screen.findByText('1,500')).toBeInTheDocument()
   })
 
   it('refetches and recomputes on a realtime UPDATE event for the source collection', async () => {

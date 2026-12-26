@@ -15,13 +15,17 @@ interface NumberCellProps {
  * Commits a finite number or `null` on empty input. Non-finite values
  * (NaN / Infinity from a paste) are silently discarded client-side; the
  * backend also rejects them (see `PropertyType::validate_value` for
- * `Number`), so a bad value can't leak through either layer.
+ * `Number`), so a bad value can't leak through either layer. Text the
+ * browser cannot read as a number arrives as `''`: it is refused, never
+ * taken for a cleared cell.
  */
 export function NumberCell({ value, onCommit, ariaLabel, alwaysEditing }: NumberCellProps) {
-  useTranslation() // re-render on a language switch (number format)
+  // `t`, and a re-render on a language switch (number format).
+  const { t } = useTranslation('database')
   const displayValue = typeof value === 'number' && Number.isFinite(value) ? value : null
   const [editing, setEditing] = useState(alwaysEditing ?? false)
   const [draft, setDraft] = useState<string>(displayValue != null ? String(displayValue) : '')
+  const [unreadable, setUnreadable] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const userInitiatedEdit = useRef(false)
 
@@ -38,6 +42,10 @@ export function NumberCell({ value, onCommit, ariaLabel, alwaysEditing }: Number
   }, [editing])
 
   const commit = () => {
+    if (inputRef.current?.validity.badInput) {
+      setUnreadable(true)
+      return
+    }
     const trimmed = draft.trim()
     if (trimmed === '') {
       if (displayValue !== null) onCommit(null)
@@ -54,6 +62,9 @@ export function NumberCell({ value, onCommit, ariaLabel, alwaysEditing }: Number
   }
 
   const cancel = () => {
+    setUnreadable(false)
+    // The unreadable text is not in `draft`: clear it from the field too.
+    if (inputRef.current?.validity.badInput) inputRef.current.value = ''
     setDraft(displayValue != null ? String(displayValue) : '')
     if (!alwaysEditing) setEditing(false)
   }
@@ -78,7 +89,7 @@ export function NumberCell({ value, onCommit, ariaLabel, alwaysEditing }: Number
     )
   }
 
-  return (
+  const input = (
     <input
       ref={inputRef}
       type="number"
@@ -87,6 +98,8 @@ export function NumberCell({ value, onCommit, ariaLabel, alwaysEditing }: Number
       className="w-full bg-transparent px-3 py-1.5 text-right text-sm tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none placeholder:text-muted-foreground/60 hover:bg-muted/40 focus:outline-none focus:bg-background focus:ring-2 focus:ring-ring focus:ring-inset"
       value={draft}
       aria-label={ariaLabel}
+      aria-invalid={unreadable || undefined}
+      onInput={() => setUnreadable(false)}
       onChange={(e) => setDraft(e.target.value)}
       onKeyDown={(e) => {
         if (e.key === 'Enter') {
@@ -99,5 +112,15 @@ export function NumberCell({ value, onCommit, ariaLabel, alwaysEditing }: Number
       }}
       onBlur={commit}
     />
+  )
+  return (
+    <div className="w-full">
+      {input}
+      {unreadable && (
+        <p role="alert" className="px-3 pb-1 text-right text-xs text-destructive">
+          {t('cells.number.unreadable')}
+        </p>
+      )}
+    </div>
   )
 }

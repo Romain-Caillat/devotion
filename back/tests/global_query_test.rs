@@ -527,3 +527,44 @@ async fn sources_list_the_readable_databases_that_carry_the_tags() {
     );
     assert_eq!(by_title("Shared").unwrap()["canWrite"], false);
 }
+
+#[tokio::test]
+async fn a_date_known_by_its_hint_only_says_so() {
+    let Some(pool) = connect_pool("global_query").await else {
+        return;
+    };
+    let owner = Uuid::new_v4();
+    let db = database(
+        &pool,
+        owner,
+        "Papers",
+        json!([tagged("Expiry", "date", "is-deadline")]),
+    )
+    .await;
+    entry(
+        &pool,
+        db,
+        "Card",
+        json!({ "Expiry": "2391-01-05T00:00:00Z" }),
+    )
+    .await;
+    entry(
+        &pool,
+        db,
+        "Passport",
+        json!({ "Expiry": { "v": 1, "level": "secret", "alg": "A256GCM", "kv": 1,
+            "iv": "AAAAAAAAAAAAAAAA", "ct": "Y2lwaGVy", "preview": "2391-02-05T00:00:00Z" } }),
+    )
+    .await;
+    let (status, body) = query(
+        &pool,
+        owner,
+        json!({ "tags": ["is-deadline"], "conditions": year(2391) }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(titles(&body), ["Card", "Passport"]);
+    let matches = &body["data"]["matches"];
+    assert!(matches[0].get("protected").is_none(), "{body}");
+    assert_eq!(matches[1]["protected"], true, "{body}");
+}

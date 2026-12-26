@@ -255,11 +255,11 @@ export function GlobalCalendarView({ onEntryCreated }: GlobalCalendarViewProps) 
   )
   const canReschedule = (row: Block) => {
     const origin = view.entryOf.get(row.id)
-    return origin !== undefined && writable.has(origin.databaseId)
+    return origin !== undefined && !origin.protected && writable.has(origin.databaseId)
   }
   const reschedule = async (rowId: string, dayIso: string) => {
     const origin = view.entryOf.get(rowId)
-    if (!origin || !writable.has(origin.databaseId)) return
+    if (!origin || origin.protected || !writable.has(origin.databaseId)) return
     try {
       await updateEntryValues(origin.entryId, {
         [origin.property]: moveToDay(origin.date, dayIso),
@@ -499,6 +499,8 @@ interface RowOrigin {
   entryId: string
   databaseId: string
   property: string
+  /** Encrypted: only its hint is known here, so it is opened, never moved. */
+  protected: boolean
   /** The stored value, time included. */
   date: string
 }
@@ -570,7 +572,13 @@ function buildRows(
     if (entryOf.has(rowId)) continue
     const option = optionOf.get(m.databaseId)
     if (!option) continue
-    entryOf.set(rowId, { entryId: m.entryId, databaseId: m.databaseId, property: m.property, date: m.valueDate })
+    entryOf.set(rowId, {
+      entryId: m.entryId,
+      databaseId: m.databaseId,
+      property: m.property,
+      protected: m.protected === true,
+      date: m.valueDate,
+    })
     rows.push(syntheticRow(rowId, m.databaseId, m.entryTitle, m.valueDate, option.name, rows.length))
   }
   const externalOf = new Map<string, ShownExternal>()

@@ -56,6 +56,12 @@ describe('values restore patch', () => {
     )
     expect(patch).toEqual({ Status: 'Todo', Added: null })
   })
+
+  it('leaves a cell protected since then protected', () => {
+    const envelope = { v: 1, level: 'secret', alg: 'A256GCM', kv: 1, iv: 'AAAAAAAAAAAAAAAA', ct: 'Y2lwaGVy' }
+    const patch = valuesRestorePatch({ IBAN: envelope, Status: 'Done' }, { IBAN: 'FR76', Status: 'Todo' }, ['IBAN', 'Status'])
+    expect(patch).toEqual({ Status: 'Todo' })
+  })
 })
 
 describe('restoring an entry with computed columns', () => {

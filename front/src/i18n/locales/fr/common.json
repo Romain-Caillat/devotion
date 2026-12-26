@@ -63,5 +63,9 @@
   "appUpdate": {
     "available": "Nouvelle version disponible",
     "reload": "Recharger"
+  },
+  "readOnly": {
+    "label": "Lecture seule",
+    "hint": "Vous pouvez lire ceci, pas le modifier. Son propriétaire peut vous donner plus de droits."
   }
 }

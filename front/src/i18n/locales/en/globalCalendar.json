@@ -54,7 +54,9 @@
       "refresh": "Could not refresh this calendar",
       "remove": "Could not remove this calendar"
     },
-    "lastErrorUnknown": "unknown reason"
+    "lastErrorUnknown": "unknown reason",
+    "confirmTitle": "Remove \"{{name}}\"?",
+    "confirmBody": "Its events leave this calendar. To add it back, you will have to paste its address again."
   },
   "sourceColumn": "Database"
 }

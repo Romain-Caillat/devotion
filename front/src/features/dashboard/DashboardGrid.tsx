@@ -196,7 +196,7 @@ export function DashboardGrid({
         <DashboardEmptyState
           dashboardId={dashboardId}
           onWidgetAdded={onWidgetPatched}
-          wallMode={wallMode}
+          wallMode={wallMode || readOnly}
         />
       )}
     </DndContext>
