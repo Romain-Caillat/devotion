@@ -27,7 +27,7 @@ export function headerOf(copy: KeyCopy) {
   return { level: copy.level, keyVersion: copy.keyVersion, keyId: copy.keyId }
 }
 
-/** One gesture opens `level` in `session`: Touch ID when this Mac keeps a
+/** One gesture opens `level` in `session`: Touch ID or Face ID when this device keeps a
  *  copy of the Secret key, else a passkey. */
 export async function unlockWithPasskey(level: Level, session: UnlockSession = unlockSession): Promise<void> {
   if (!session.canUnlock(level)) throw new CryptoError('YUBIKEY_NEEDS_APP')

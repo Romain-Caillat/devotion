@@ -1,16 +1,17 @@
-//! access/unlock-in-installed-app — the Touch ID copy of a level key.
+//! access/unlock-in-installed-app — the Touch ID copy of a level key
+//! (Face ID on an iPhone).
 //!
 //! One file per key under the app's data directory, named by the key's
-//! public id. It holds the key sealed to this Mac's Secure Enclave
-//! (swift/touch-id.swift): useless on another Mac, and opened only after
-//! a fingerprint. The server never hears of it.
+//! public id. It holds the key sealed to this device's Secure Enclave
+//! (swift/touch-id.swift): useless on another device, and opened only
+//! after a fingerprint or a face. The server never hears of it.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::vault::valid_name;
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 pub const CANCELLED: &str = "CANCELLED";
 pub const UNAVAILABLE: &str = "TOUCH_ID_UNAVAILABLE";
 
@@ -46,7 +47,7 @@ pub fn forget(dir: &Path, key_id: &str) -> Result<(), String> {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 mod enclave {
     use std::ffi::{c_char, CString};
 
@@ -103,7 +104,7 @@ mod enclave {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
 mod enclave {
     pub fn seal(_value: &[u8]) -> Result<Vec<u8>, String> {
         Err(super::UNAVAILABLE.into())

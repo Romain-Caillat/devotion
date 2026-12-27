@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { i18n } from '@/i18n'
 import { goTo } from '@/lib/appNavigation'
 import { isCryptoError } from '@/lib/crypto/errors'
+import { isIosApp } from '@/lib/crypto/session'
 import { isPasskeyCancel } from '@/lib/webauthn'
 
 /**
@@ -20,9 +21,11 @@ export const GRANT_PASSKEY_QUERY = { key: 'protection', value: 'grant' } as cons
  * opens the protected fields: no copy answered (`NO_KEY_COPY`), or the
  * passkey prompt ended without an answer. The browser shows a device
  * whose passkey holds no copy nothing it can touch, only a prompt to
- * cancel, and it does not tell a cancel from that case.
+ * cancel, and it does not tell a cancel from that case. The iPhone app
+ * does tell: only Face ID missing or refusing leads to the form.
  */
 export function mayNeedGrant(err: unknown): boolean {
+  if (isIosApp()) return isCryptoError(err, 'FACE_ID_NOT_SET_UP') || isCryptoError(err, 'FACE_ID_UNAVAILABLE')
   return isCryptoError(err, 'NO_KEY_COPY') || isPasskeyCancel(err)
 }
 
@@ -34,8 +37,8 @@ export function toastProtectionError(err: unknown, text: string): void {
     return
   }
   toast.error(text, {
-    description: i18n.t('protection:grant.fromUnlockHint'),
-    action: { label: i18n.t('protection:grant.fromUnlock'), onClick: () => goTo(GRANT_PASSKEY_PATH) },
+    description: isIosApp() ? undefined : i18n.t('protection:grant.fromUnlockHint'),
+    action: { label: i18n.t(isIosApp() ? 'protection:faceId.button' : 'protection:grant.fromUnlock'), onClick: () => goTo(GRANT_PASSKEY_PATH) },
   })
 }
 
@@ -46,7 +49,7 @@ export function GrantPasskeyLink({ error }: { error: unknown }) {
   if (!mayNeedGrant(error)) return null
   return (
     <p className="text-xs text-muted-foreground">
-      {t('grant.fromUnlockHint')}{' '}
+      {!isIosApp() && <>{t('grant.fromUnlockHint')} </>}
       <a
         href={GRANT_PASSKEY_PATH}
         onClick={(e) => {
@@ -55,7 +58,7 @@ export function GrantPasskeyLink({ error }: { error: unknown }) {
         }}
         className="font-medium text-primary underline-offset-2 hover:underline"
       >
-        {t('grant.fromUnlock')}
+        {t(isIosApp() ? 'faceId.button' : 'grant.fromUnlock')}
       </a>
     </p>
   )

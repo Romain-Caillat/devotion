@@ -44,6 +44,13 @@ export function isInstalledApp(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 }
 
+/** The iPhone and iPad app (an iPad says "Macintosh" too, with touch). */
+export function isIosApp(): boolean {
+  if (!isInstalledApp() || typeof navigator === 'undefined') return false
+  const ua = navigator.userAgent
+  return /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)
+}
+
 export class UnlockSession {
   private held = new Map<Level, Held>()
   private listeners = new Set<() => void>()

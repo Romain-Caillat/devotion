@@ -1,5 +1,5 @@
 import { appSignInExchange, type LoginResponse } from './api'
-import { isInstalledApp } from './crypto/session'
+import { isIosApp } from './crypto/session'
 import { serverOrigin } from './serverOrigin'
 import { tauriInvoke } from './tauri'
 
@@ -79,9 +79,7 @@ export function codeFromCallback(returned: string, state: string): string | null
 
 /** The iPhone and iPad app signs in through the system sheet. */
 export function systemSheetSignInAvailable(): boolean {
-  if (!isInstalledApp() || typeof navigator === 'undefined') return false
-  const ua = navigator.userAgent
-  return /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)
+  return isIosApp()
 }
 
 /** The person closed the sheet. */

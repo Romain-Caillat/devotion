@@ -127,3 +127,33 @@ describe('Touch ID in the Mac app', () => {
     expect(await openWithTouchId(keyId, 'why')).toBeNull()
   })
 })
+
+describe('Face ID in the iPhone app', () => {
+  const raw = new Uint8Array(32).fill(7)
+  const iphone = (has: boolean, open: () => Promise<string>) => {
+    vi.stubGlobal('navigator', { ...navigator, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', maxTouchPoints: 5 })
+    invoke.mockImplementation((cmd: string) => (cmd === 'touch_id_has' ? Promise.resolve(has) : open()))
+  }
+
+  it('gives back the key it kept', async () => {
+    iphone(true, async () => b64url(raw))
+    expect(await openWithTouchId(await keyIdOf(raw), 'why')).toEqual(raw)
+  })
+
+  it('says why it stays closed: nothing else can open it there', async () => {
+    const keyId = await keyIdOf(raw)
+    iphone(false, async () => '')
+    await expect(openWithTouchId(keyId, 'why')).rejects.toMatchObject({ code: 'FACE_ID_NOT_SET_UP' })
+    iphone(true, () => Promise.reject('TOUCH_ID_UNAVAILABLE'))
+    await expect(openWithTouchId(keyId, 'why')).rejects.toMatchObject({ code: 'FACE_ID_UNAVAILABLE' })
+    iphone(true, async () => b64url(new Uint8Array(32)))
+    await expect(openWithTouchId(keyId, 'why')).rejects.toMatchObject({ code: 'FACE_ID_UNAVAILABLE' })
+    iphone(true, () => Promise.reject('CANCELLED'))
+    expect(isPasskeyCancel(await openWithTouchId(keyId, 'why').catch((e: unknown) => e))).toBe(true)
+  })
+
+  it('never asks the system for a passkey it would refuse', async () => {
+    iphone(true, async () => '')
+    await expect(getPasskeyDetailed(options)).rejects.toMatchObject({ code: 'PASSKEY_NOT_ON_IPHONE' })
+  })
+})

@@ -194,7 +194,7 @@ fn touch_id_dir(app: &AppHandle) -> Res<std::path::PathBuf> {
     Ok(data.join("touch-id"))
 }
 
-/// Whether this Mac holds a Touch ID copy of the key `key_id`.
+/// Whether this device holds a Touch ID or Face ID copy of the key `key_id`.
 #[tauri::command]
 pub async fn touch_id_has(app: AppHandle, key_id: String) -> Res<bool> {
     touch_id::has(&touch_id_dir(&app)?, &key_id)
@@ -206,7 +206,7 @@ pub async fn touch_id_seal(app: AppHandle, key_id: String, key: String) -> Res<(
     blocking(move || touch_id::seal(&dir, &key_id, &key)).await
 }
 
-/// The key `key_id` (base64url), after a fingerprint.
+/// The key `key_id` (base64url), after a fingerprint or a face.
 #[tauri::command]
 pub async fn touch_id_open(app: AppHandle, key_id: String, reason: String) -> Res<String> {
     let dir = touch_id_dir(&app)?;

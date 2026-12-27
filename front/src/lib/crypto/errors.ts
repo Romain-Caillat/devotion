@@ -43,6 +43,12 @@ export type CryptoErrorCode =
   | 'YUBIKEY_FAILED'
   /** This Mac cannot keep a Touch ID copy. */
   | 'TOUCH_ID_UNAVAILABLE'
+  /** iPhone app: no Face ID copy of the Secret key here yet. */
+  | 'FACE_ID_NOT_SET_UP'
+  /** iPhone app: Face ID did not open the copy, or cannot be used. */
+  | 'FACE_ID_UNAVAILABLE'
+  /** iPhone app: the system refuses it the passkeys and YubiKeys. */
+  | 'PASSKEY_NOT_ON_IPHONE'
 
 export class CryptoError extends Error {
   readonly code: CryptoErrorCode

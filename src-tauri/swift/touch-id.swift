@@ -1,5 +1,5 @@
-// access/unlock-in-installed-app — Touch ID on the Mac: a value sealed to
-// a Secure Enclave key that only computes after a biometric check. Built
+// access/unlock-in-installed-app — Touch ID on the Mac, Face ID on the
+// iPhone: a value sealed to a Secure Enclave key that only computes after a biometric check. Built
 // and linked by build.rs, called from src/touch_id.rs.
 
 import CryptoKit
@@ -10,7 +10,7 @@ import Security
 private typealias EnclaveKey = SecureEnclave.P256.KeyAgreement.PrivateKey
 
 private struct Sealed: Codable {
-  /// The Enclave's own encrypted form of the key: useless on another Mac.
+  /// The Enclave's own encrypted form of the key: useless on another device.
   let enclaveKey: Data
   let ephemeralPublicKey: Data
   let box: Data
@@ -32,7 +32,7 @@ private func wrappingKey(_ secret: SharedSecret) -> SymmetricKey {
 private func sealed(_ value: Data) throws -> Data {
   guard SecureEnclave.isAvailable,
     LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil),
-    // `biometryCurrentSet`: adding a fingerprint to the Mac ends this copy.
+    // `biometryCurrentSet`: a new fingerprint or face ends this copy.
     let access = SecAccessControlCreateWithFlags(
       nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
       [.privateKeyUsage, .biometryCurrentSet], nil)
@@ -56,7 +56,7 @@ private func opened(_ data: Data, reason: String) throws -> Data {
   let key = try EnclaveKey(
     dataRepresentation: state.enclaveKey, authenticationContext: context)
   let ephemeral = try P256.KeyAgreement.PublicKey(x963Representation: state.ephemeralPublicKey)
-  // The Touch ID prompt appears here: the Enclave refuses to compute without it.
+  // The Touch ID or Face ID prompt appears here: the Enclave refuses to compute without it.
   let secret = try key.sharedSecretFromKeyAgreement(with: ephemeral)
   return try AES.GCM.open(AES.GCM.SealedBox(combined: state.box), using: wrappingKey(secret))
 }

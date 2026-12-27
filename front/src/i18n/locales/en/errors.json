@@ -190,6 +190,9 @@
     "YUBIKEY_NO_PIN": "This YubiKey has no PIN. Set one first, in Yubico Authenticator or the browser.",
     "YUBIKEY_NO_ANSWER": "The YubiKey was not touched in time. Try again.",
     "YUBIKEY_FAILED": "The YubiKey did not answer as expected. Unplug it, plug it back, then try again.",
-    "TOUCH_ID_UNAVAILABLE": "Touch ID cannot be used on this Mac right now. Check that a fingerprint is set up and the lid is open."
+    "TOUCH_ID_UNAVAILABLE": "Touch ID cannot be used on this Mac right now. Check that a fingerprint is set up and the lid is open.",
+    "FACE_ID_NOT_SET_UP": "Face ID does not open your Secret fields on this iPhone yet. Turn it on in Settings, Data protection, with your recovery card.",
+    "FACE_ID_UNAVAILABLE": "Face ID did not open your Secret fields. Check in the iPhone's settings that Devotion may use it, then try again. If you set up Face ID again since, turn it on once more here with your recovery card.",
+    "PASSKEY_NOT_ON_IPHONE": "The iPhone app cannot use your passkeys or YubiKeys for this. Do it in the Mac app or the browser; YubiKey fields open in the Mac app only."
   }
 }

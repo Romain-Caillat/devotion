@@ -1210,10 +1210,11 @@ ou un IBAN est lisible par le serveur comme n'importe quel titre.
 
 ### `access/unlock-in-installed-app` · doing
 
-✅ 26 December 2026: the trial passed on the owner's Mac (Touch ID and YubiKeys,
-reported by the owner). The Mac app's unlock is written on
-`feature/unlock-in-installed-app`. **Left**: build it on the Mac and open real
-Secret and YubiKey fields; then Face ID on the iPhone.
+✅ 26 December 2026, on the owner's Mac (reported by the owner): the trial
+passed, then the app itself, built from `feature/unlock-in-installed-app`,
+opened Secret and YubiKey fields. Face ID in the iPhone app is written on the
+same branch. **Left**: build it for the iPhone, turn Face ID on with the
+recovery card and open a Secret field.
 
 **Goal** — In the installed app, Face ID, Touch ID or a YubiKey releases
 an encryption key. Everything about protected spaces rests on it, so it
@@ -1253,8 +1254,7 @@ left out. If neither works, stop and reopen the design.
 
 **Risks**
 
-- 🔴 NON MESURÉ: whether this works without Apple's paid developer program,
-  and whether macOS lets the app talk to the YubiKey directly.
+- 🔴 NON MESURÉ: Face ID on a real iPhone.
 - Cannot be tested on the server or in CI: it needs the owner, their
   devices and both YubiKeys.
 

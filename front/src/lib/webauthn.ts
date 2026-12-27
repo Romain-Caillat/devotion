@@ -22,8 +22,10 @@
  *
  * access/unlock-in-installed-app — in the Mac app the system refuses the
  * server's passkeys: an assertion goes to the YubiKey over USB instead
- * (`nativeUnlock.ts`).
+ * (`nativeUnlock.ts`). The iPhone app has no such way and says so.
  */
+import { CryptoError } from './crypto/errors'
+import { isIosApp } from './crypto/session'
 import { isMacApp, nativeAssertion } from './nativeUnlock'
 
 /** Whether this browser can use passkeys here (secure context + API). */
@@ -169,6 +171,7 @@ export async function getPasskeyDetailed(
   const pk = options.publicKey as Json
   const allow = descriptors(pk.allowCredentials)
   if (isMacApp() && allow && allow.length > 0) return nativeAssertion(pk, extensions)
+  if (isIosApp() && allow && allow.length > 0) throw new CryptoError('PASSKEY_NOT_ON_IPHONE')
   const publicKey: PublicKeyCredentialRequestOptions = {
     ...(pk as PublicKeyCredentialRequestOptions),
     challenge: base64urlToBuffer(pk.challenge),

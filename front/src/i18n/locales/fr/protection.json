@@ -216,5 +216,19 @@
     "remove": "Retirer",
     "removed": "Touch ID n'ouvre plus vos champs Secret sur ce Mac.",
     "removeFailed": "Touch ID n'a pas pu être retiré."
+  },
+  "faceId": {
+    "title": "Face ID sur cet iPhone",
+    "button": "Activer Face ID sur cet iPhone",
+    "intro": "Saisissez une fois les mots de votre carte de récupération. Une copie de votre clé reste ensuite sur cet iPhone et s'ouvre avec Face ID. Elle n'est jamais envoyée au serveur.",
+    "noCard": "Face ID s'active avec votre carte de récupération, et vous n'en avez pas encore. Créez-la d'abord dans l'app Mac ou le navigateur.",
+    "submit": "Activer",
+    "waiting": "Ouverture de la carte…",
+    "elsewhere": "Activez d'abord la protection dans l'app Mac ou le navigateur. Face ID sur cet iPhone vient ensuite.",
+    "limits": "Les champs YubiKey ne s'ouvrent pas sur l'iPhone. Les YubiKeys et la carte de récupération se gèrent dans l'app Mac ou le navigateur.",
+    "done": "Face ID ouvre maintenant vos champs Secret sur cet iPhone.",
+    "remove": "Retirer",
+    "removed": "Face ID n'ouvre plus vos champs Secret sur cet iPhone.",
+    "removeFailed": "Face ID n'a pas pu être retiré."
   }
 }

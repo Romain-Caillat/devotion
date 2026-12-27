@@ -60,24 +60,23 @@ locked space with "Open in the app".
 The app must therefore not come from the server either: its builds and updates are signed
 elsewhere, and it never runs code the server sends.
 
-### 🔴 The app cannot open any key today
+### Why the app needs its own unlock
 
-This is the first thing to build.
+Before `access/unlock-in-installed-app`, the installed app could open no key.
 
 - The app's page is `tauri://localhost`, so the system refuses it the passkeys bound to the
   server's domain (`MEMORY.md`, *The installed app never runs WebAuthn in its own page*).
-- The current unlock (`front/src/lib/crypto/prf.ts`) needs those passkeys. So Secret fields can
-  open in a browser only, and **YubiKey fields, refused in a browser, open nowhere** (DÉDUIT from
-  the code, not tried).
+- The browser's unlock (`front/src/lib/crypto/prf.ts`) needs those passkeys. So Secret fields
+  opened in a browser only, and YubiKey fields, refused in a browser, opened nowhere.
 - The iPhone sign-in sheet is no way around it: it shows a page from the server.
 
 What replaces it is native code in the Tauri shell:
 
 | Gesture | Mechanism | State |
 | --- | --- | --- |
-| Touch ID on the Mac | A Secure Enclave key, usable only after a biometric check, kept as an opaque file | Trial passed |
-| YubiKey on the Mac | CTAP2 `hmac-secret` spoken over USB by the Rust side | Trial passed |
-| Face ID on the iPhone | Same as Touch ID | 🔴 NON MESURÉ |
+| Touch ID on the Mac | A Secure Enclave key, usable only after a biometric check, kept as an opaque file | Works in the app |
+| YubiKey on the Mac | CTAP2 `hmac-secret` spoken over USB by the Rust side | Works in the app |
+| Face ID on the iPhone | Same code as Touch ID | Written, 🔴 NON MESURÉ on an iPhone |
 | YubiKey on the iPhone | NFC or USB-C | Later, not in the first version |
 
 **The trial, 26 December 2026** (two small programs, not kept): the owner reports that every
@@ -85,13 +84,15 @@ step passed on their Mac. The output was not kept, so the macOS version and the 
 
 - Both programs were built on that Mac and run from a terminal, without entitlements and without
   the Keychain.
-- **What the app does with it** (branch `feature/unlock-in-installed-app`, not tried on a Mac yet):
+- **What the Mac app does with it** (tried on that Mac the same day, every step passed, reported by
+  the owner):
   the YubiKey answers over USB for the passkeys it already holds, so the copies made in a browser
   open as they are and the server changes nothing. Touch ID opens a copy of `K_secret` kept on
   that Mac only, made after opening the key once with a YubiKey or the recovery card. It never
   opens YubiKey fields.
-- 🔴 NON MESURÉ: the same from the app itself (its bundle, its signature, its USB access), and
-  whether a Touch ID copy survives a new build of the app.
+- **The iPhone app** keeps the same copy, opened by Face ID. It has no YubiKey to fall back on, so
+  the recovery card is the only way to turn Face ID on, or on again after Face ID was set up
+  anew. It opens no YubiKey field, and leaves passkeys and the card to the Mac app or a browser.
 
 ## Keys
 

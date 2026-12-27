@@ -292,8 +292,11 @@ describe('backup YubiKey', () => {
   })
 })
 
-describe('Touch ID on the Mac app (access/unlock-in-installed-app)', () => {
-  it('is given the Secret key by the card, opens it alone, and tells the server nothing', async () => {
+describe('Touch ID on the Mac app, Face ID on the iPhone app (access/unlock-in-installed-app)', () => {
+  it.each([
+    ['Macintosh', 0],
+    ['iPhone', 5],
+  ])('%s: is given the Secret key by the card, opens it alone, and tells the server nothing', async (userAgent, maxTouchPoints) => {
     const kept = new Map<string, string>()
     const invoke = vi.fn(async (cmd: string, args: { keyId: string; key: string }) => {
       if (cmd === 'touch_id_has') return kept.has(args.keyId)
@@ -308,7 +311,7 @@ describe('Touch ID on the Mac app (access/unlock-in-installed-app)', () => {
     const before = structuredClone(server.copies)
 
     vi.stubGlobal('__TAURI_INTERNALS__', { invoke })
-    vi.stubGlobal('navigator', { userAgent: 'Macintosh', maxTouchPoints: 0, credentials: undefined })
+    vi.stubGlobal('navigator', { userAgent, maxTouchPoints, credentials: undefined })
     await grantPasskey({ kind: 'card', words }, 'platform', new UnlockSession())
     expect(server.copies).toEqual(before)
 

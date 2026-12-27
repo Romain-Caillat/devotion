@@ -215,5 +215,19 @@
     "remove": "Remove",
     "removed": "Touch ID no longer opens your Secret fields on this Mac.",
     "removeFailed": "Touch ID could not be removed."
+  },
+  "faceId": {
+    "title": "Face ID on this iPhone",
+    "button": "Turn on Face ID on this iPhone",
+    "intro": "Type the words of your recovery card once. A copy of your key then stays on this iPhone and opens with Face ID. It is never sent to the server.",
+    "noCard": "Face ID is turned on with your recovery card, and you have none yet. Create it first in the Mac app or the browser.",
+    "submit": "Turn on",
+    "waiting": "Opening the card…",
+    "elsewhere": "Turn protection on in the Mac app or the browser first. Face ID on this iPhone comes after.",
+    "limits": "YubiKey fields do not open on the iPhone. YubiKeys and the recovery card are managed in the Mac app or the browser.",
+    "done": "Face ID now opens your Secret fields on this iPhone.",
+    "remove": "Remove",
+    "removed": "Face ID no longer opens your Secret fields on this iPhone.",
+    "removeFailed": "Face ID could not be removed."
   }
 }

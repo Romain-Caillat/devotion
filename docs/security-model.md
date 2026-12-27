@@ -31,10 +31,11 @@ decision; migration 045 dropped it (GraphQL still answers
 `Block.encryptionTier`, deprecated and always 4, for apps built before).
 
 **Planned extension** (26 December 2026, not built): whole pages and
-databases encrypted on the device, see `docs/protected-spaces.md`. That
-note also records a gap in what follows: the installed app cannot use the
-server's passkeys, so today it opens no protected field, and YubiKey fields
-open nowhere (DÉDUIT; `access/unlock-in-installed-app`).
+databases encrypted on the device, see `docs/protected-spaces.md`. The
+installed app cannot use the server's passkeys and has its own unlock: the
+Mac app opens Secret and YubiKey fields (YubiKey over USB, Touch ID for
+Secret), the iPhone app Secret fields only, by Face ID (written, not tried
+on an iPhone yet; `access/unlock-in-installed-app`).
 
 ### Level Overview
 

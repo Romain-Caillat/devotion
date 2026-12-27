@@ -16,11 +16,12 @@ vi.mock('@/lib/api', async (importOriginal) => {
 
 const setUpProtection = vi.fn()
 const createRecoveryCard = vi.fn()
+const grantPasskey = vi.fn()
 vi.mock('@/lib/crypto/enrol', () => ({
   setUpProtection: (...a: unknown[]) => setUpProtection(...a),
   createRecoveryCard: (...a: unknown[]) => createRecoveryCard(...a),
   addBackupYubiKey: vi.fn(),
-  grantPasskey: vi.fn(),
+  grantPasskey: (...a: unknown[]) => grantPasskey(...a),
 }))
 vi.mock('@/lib/webauthn', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/webauthn')>()),
@@ -86,6 +87,23 @@ describe('ProtectionPanel', () => {
       expect(screen.getByRole('button', { name: 'Give access' })).toBeInTheDocument()
     } finally {
       window.history.pushState({}, '', '/')
+    }
+  })
+
+  it('on the iPhone, offers only Face ID, given by the recovery card', async () => {
+    listPasskeys.mockResolvedValue([passkey('p1', 'MacBook')])
+    listKeyCopies.mockResolvedValue([copy('secret', 'p1'), copy('secret', null)])
+    vi.stubGlobal('__TAURI_INTERNALS__', { invoke: async () => false })
+    vi.stubGlobal('navigator', { ...navigator, userAgent: 'iPhone', maxTouchPoints: 5 })
+    try {
+      render(<ProtectionPanel />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Turn on Face ID on this iPhone' }))
+      expect(screen.queryByRole('radio')).toBeNull()
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: 'some words' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Turn on' }))
+      await waitFor(() => expect(grantPasskey).toHaveBeenCalledWith({ kind: 'card', words: 'some words' }, 'platform'))
+    } finally {
+      vi.unstubAllGlobals()
     }
   })
 

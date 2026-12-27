@@ -1,18 +1,19 @@
 /**
- * access/unlock-in-installed-app — the Mac app's own unlock. Its page is
+ * access/unlock-in-installed-app — the installed app's own unlock. Its page is
  * `tauri://localhost`, so the system refuses it the passkeys bound to the
  * server's domain (docs/protected-spaces.md, "Where a space opens").
  *
- * - **YubiKey**: the Rust side asks the key over USB, for the very
+ * - **YubiKey** (Mac only): the Rust side asks the key over USB, for the very
  *   passkeys the browser uses. This module does what the browser would:
  *   client data, domain check, PRF salts. The server sees no difference.
- * - **Touch ID**: a copy of the Secret key sealed to this Mac's Secure
- *   Enclave, never sent to the server. Never the YubiKey key.
+ * - **Touch ID** (Mac) and **Face ID** (iPhone): a copy of the Secret key
+ *   sealed to this device's Secure Enclave, never sent to the server.
+ *   Never the YubiKey key.
  */
 import { type Bytes, b64url, fromB64url, utf8, concat, wipe } from './crypto/bytes'
 import { CryptoError, type CryptoErrorCode } from './crypto/errors'
 import { keyIdOf } from './crypto/keys'
-import { isInstalledApp } from './crypto/session'
+import { isInstalledApp, isIosApp } from './crypto/session'
 import { serverOrigin } from './serverOrigin'
 import { tauriInvoke } from './tauri'
 import { type Assertion, PasskeyCancelled } from './webauthn'
@@ -20,6 +21,11 @@ import { type Assertion, PasskeyCancelled } from './webauthn'
 /** The installed app on a Mac (an iPad says "Macintosh" too, with touch). */
 export function isMacApp(): boolean {
   return isInstalledApp() && /Macintosh/.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1)
+}
+
+/** Whether this app can keep a Touch ID or Face ID copy of the Secret key. */
+export function keepsOwnCopy(): boolean {
+  return isMacApp() || isIosApp()
 }
 
 // ------------------------------------------------- the YubiKey prompt
@@ -177,18 +183,19 @@ async function assertion(
   }
 }
 
-// ---------------------------------------------------------- Touch ID
+// ----------------------------------------------- Touch ID and Face ID
 
-/** Whether this Mac opens the Secret key `keyId` by Touch ID. */
+/** Whether this device opens the Secret key `keyId` by Touch ID or Face ID. */
 export async function touchIdHolds(keyId: string): Promise<boolean> {
-  return isMacApp() && (await invoker()<boolean>('touch_id_has', { keyId }))
+  return keepsOwnCopy() && (await invoker()<boolean>('touch_id_has', { keyId }))
 }
 
-/** Keep `rawKey` on this Mac, opened by Touch ID. No gesture. */
+/** Keep `rawKey` on this device, opened by Touch ID or Face ID. No gesture. */
 export async function keepForTouchId(keyId: string, rawKey: Uint8Array): Promise<void> {
   try {
     await invoker()('touch_id_seal', { keyId, key: b64url(rawKey) })
   } catch (err) {
+    if (isIosApp()) throw new CryptoError('FACE_ID_UNAVAILABLE', String(err))
     throw nativeError(err, 'TOUCH_ID_UNAVAILABLE')
   }
 }
@@ -198,23 +205,30 @@ export async function forgetTouchId(keyId: string): Promise<void> {
 }
 
 /**
- * The Secret key `keyId` after a fingerprint; `null` when this Mac holds
- * no copy or its copy no longer opens (fingerprints changed, lid closed):
- * the caller then asks for the YubiKey. A cancel throws.
+ * The Secret key `keyId` after a fingerprint or a face; `null` when this
+ * Mac holds no copy or its copy no longer opens (fingerprints changed, lid
+ * closed): the caller then asks for the YubiKey. A cancel throws, and so
+ * does an iPhone, which has nothing else to ask for.
  */
 export async function openWithTouchId(keyId: string, reason: string): Promise<Bytes | null> {
-  if (!(await touchIdHolds(keyId))) return null
+  const ios = isIosApp()
+  if (!(await touchIdHolds(keyId))) {
+    if (ios) throw new CryptoError('FACE_ID_NOT_SET_UP')
+    return null
+  }
   let raw: Bytes
   try {
     raw = fromB64url(await invoker()<string>('touch_id_open', { keyId, reason }))
   } catch (err) {
     const why = nativeError(err, 'TOUCH_ID_UNAVAILABLE')
     if (why instanceof PasskeyCancelled) throw why
+    if (ios) throw new CryptoError('FACE_ID_UNAVAILABLE', why.message)
     touchIdFailed = true
     return null
   }
   if ((await keyIdOf(raw)) === keyId) return raw
   wipe(raw)
+  if (ios) throw new CryptoError('FACE_ID_UNAVAILABLE', 'the copy holds another key')
   touchIdFailed = true
   return null
 }
