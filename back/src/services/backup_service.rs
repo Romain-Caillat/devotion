@@ -206,6 +206,9 @@ pub async fn run_backup(pool: &PgPool, cfg: &BackupConfig) -> Result<BackupOutco
     result.map_err(|e| e.message)
 }
 
+/// Start of the message when a finished archive cannot be read back.
+const CHECK_FAILED: &str = "the backup cannot be read back";
+
 /// Why a backup failed: a kind the screen can say, and the operator's
 /// English detail.
 struct Failure {
@@ -215,9 +218,11 @@ struct Failure {
 }
 
 impl From<String> for Failure {
-    /// Any step's own error: the dump, or writing the archive.
+    /// Any step's own error: the dump, writing the archive, or reading it back.
     fn from(message: String) -> Self {
-        let code = if message.contains("pg_dump") {
+        let code = if message.starts_with(CHECK_FAILED) {
+            "BACKUP_CHECK_FAILED"
+        } else if message.contains("pg_dump") {
             "BACKUP_DUMP_FAILED"
         } else {
             "BACKUP_WRITE_FAILED"
@@ -315,7 +320,8 @@ fn write_archive(cfg: &BackupConfig, passphrase: String) -> Result<BackupOutcome
             .join(format!("{ARCHIVE_PREFIX}{stamp}{ARCHIVE_SUFFIX}"));
         let partial = final_path.with_extension("age.partial");
         let file = File::create(&partial).map_err(|e| format!("cannot create archive: {e}"))?;
-        let encryptor = age::Encryptor::with_user_passphrase(SecretString::from(passphrase));
+        let encryptor =
+            age::Encryptor::with_user_passphrase(SecretString::from(passphrase.clone()));
         let mut encrypted = encryptor
             .wrap_output(BufWriter::new(file))
             .map_err(|e| format!("cannot start encryption: {e}"))?;
@@ -354,6 +360,10 @@ fn write_archive(cfg: &BackupConfig, passphrase: String) -> Result<BackupOutcome
         file.sync_all()
             .map_err(|e| format!("cannot sync archive: {e}"))?;
         drop(file);
+        // The check unpacks the dump again: make room for it.
+        fs::remove_file(&dump).map_err(|e| format!("cannot remove the staged dump: {e}"))?;
+        check_archive(cfg, &partial, &staging, &passphrase)
+            .map_err(|e| format!("{CHECK_FAILED}: {e}"))?;
         fs::rename(&partial, &final_path).map_err(|e| format!("cannot finalise archive: {e}"))?;
         let size_bytes = fs::metadata(&final_path).map(|m| m.len()).unwrap_or(0);
         Ok(BackupOutcome {
@@ -377,6 +387,56 @@ fn write_archive(cfg: &BackupConfig, passphrase: String) -> Result<BackupOutcome
         prune(&cfg.backup_dir, cfg.keep);
     }
     result
+}
+
+/// Read a finished archive back the way a restore would: decrypt it to the
+/// last byte, find its manifest, and have `pg_restore` read the whole dump.
+/// Everything but the database itself, so a backup that could not be
+/// restored is never kept, nor counted as a success.
+fn check_archive(
+    cfg: &BackupConfig,
+    archive: &Path,
+    scratch: &Path,
+    passphrase: &str,
+) -> Result<(), String> {
+    let dump = scratch.join("check.dump");
+    let mut has_manifest = false;
+    let mut tar = tar::Archive::new(decrypt(archive, passphrase)?);
+    for entry in tar.entries().map_err(|e| format!("bad archive: {e}"))? {
+        let mut entry = entry.map_err(|e| format!("bad archive: {e}"))?;
+        let name = entry
+            .path()
+            .map_err(|e| format!("bad archive: {e}"))?
+            .into_owned();
+        let copied = if name == Path::new("manifest.json") {
+            serde_json::from_reader::<_, Manifest>(&mut entry)
+                .map_err(|e| format!("bad manifest: {e}"))?;
+            has_manifest = true;
+            Ok(0)
+        } else if name == Path::new("db.dump") {
+            File::create(&dump).and_then(|mut out| io::copy(&mut entry, &mut out))
+        } else {
+            io::copy(&mut entry, &mut io::sink())
+        };
+        copied.map_err(|e| format!("cannot read {}: {e}", name.display()))?;
+    }
+    // Past the last file: the encryption's own end mark, missing when cut.
+    io::copy(&mut tar.into_inner(), &mut io::sink()).map_err(|e| format!("bad archive: {e}"))?;
+    if !has_manifest || !dump.is_file() {
+        return Err("the manifest or the database is missing".into());
+    }
+    let output = Command::new(cfg.pg_tool("pg_restore"))
+        .arg("--file=/dev/null")
+        .arg(&dump)
+        .output()
+        .map_err(|e| format!("cannot run pg_restore (set DEVOTION_PG_BIN_DIR?): {e}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "pg_restore refuses the database: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    Ok(())
 }
 
 /// Keep the `keep` newest archives, delete the rest.
@@ -544,16 +604,20 @@ pub async fn restore(
     result
 }
 
-fn unpack(archive: &Path, dest: &Path, passphrase: &str) -> Result<Manifest, String> {
+/// The archive's tar stream, decrypted as it is read.
+fn decrypt(archive: &Path, passphrase: &str) -> Result<impl Read + use<>, String> {
     let file =
         File::open(archive).map_err(|e| format!("cannot open {}: {e}", archive.display()))?;
     let decryptor = age::Decryptor::new(BufReader::new(file))
         .map_err(|e| format!("not a Devotion backup: {e}"))?;
     let identity = age::scrypt::Identity::new(SecretString::from(passphrase.to_string()));
-    let reader = decryptor
+    decryptor
         .decrypt(std::iter::once(&identity as &dyn age::Identity))
-        .map_err(|e| format!("cannot decrypt the backup (wrong passphrase?): {e}"))?;
-    tar::Archive::new(reader)
+        .map_err(|e| format!("cannot decrypt the backup (wrong passphrase?): {e}"))
+}
+
+fn unpack(archive: &Path, dest: &Path, passphrase: &str) -> Result<Manifest, String> {
+    tar::Archive::new(decrypt(archive, passphrase)?)
         .unpack(dest)
         .map_err(|e| format!("corrupted backup archive: {e}"))?;
     let mut raw = String::new();

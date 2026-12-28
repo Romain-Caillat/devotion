@@ -7,6 +7,7 @@
 
 mod common;
 
+use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -366,4 +367,72 @@ async fn a_failed_backup_records_a_code_the_screen_can_translate() {
         Some("BACKUP_NOT_CONFIGURED")
     );
     assert!(status.last_error.is_some(), "the operator's detail stays");
+}
+
+/// A `pg_dump` that says all went well and writes rubbish: the backup must
+/// fail, leave nothing that looks like an archive, and keep the good ones.
+#[tokio::test]
+async fn a_backup_that_cannot_be_read_back_is_not_kept() {
+    use std::os::unix::fs::PermissionsExt;
+    let Ok(base) = std::env::var("TEST_DATABASE_URL") else {
+        eprintln!("⚠ TEST_DATABASE_URL not set — SKIPPING backup tests");
+        return;
+    };
+    let real_restore = std::env::var("DEVOTION_PG_BIN_DIR")
+        .map_or(PathBuf::from("pg_restore"), |d| {
+            PathBuf::from(d).join("pg_restore")
+        });
+    if Command::new(&real_restore)
+        .arg("--version")
+        .output()
+        .is_err()
+    {
+        eprintln!("⚠ pg_restore not found — SKIPPING backup tests");
+        return;
+    }
+    let url = sibling_url(&base, "devotion_test_backup_unreadable");
+    let pool = fresh_database(&url).await;
+    let dir = scratch_dir("unreadable");
+    let bin = dir.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    for (name, script) in [
+        (
+            "pg_dump",
+            "while [ \"$1\" != --file ]; do shift; done\necho rubbish > \"$2\"".to_string(),
+        ),
+        (
+            "pg_restore",
+            format!("exec '{}' \"$@\"", real_restore.display()),
+        ),
+    ] {
+        let path = bin.join(name);
+        fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let good = dir.join("devotion-20260101-000000.tar.age");
+    fs::write(&good, b"an older backup").unwrap();
+    let cfg = BackupConfig {
+        database_url: url.clone(),
+        backup_dir: dir.clone(),
+        storage_root: dir.join("uploads"),
+        passphrase: Some("correct horse".into()),
+        interval_hours: 24,
+        keep: 1,
+        pg_bin_dir: Some(bin),
+        token_hmac_key: None,
+    };
+
+    assert!(backup_service::run_backup(&pool, &cfg).await.is_err());
+
+    let status = backup_service::read_status(&dir);
+    assert_eq!(
+        status.last_error_code.as_deref(),
+        Some("BACKUP_CHECK_FAILED")
+    );
+    assert!(status.last_success_at.is_none());
+    assert_eq!(backup_service::list_archives(&dir), vec![good]);
+
+    pool.close().await;
+    use sqlx::migrate::MigrateDatabase;
+    let _ = sqlx::Postgres::drop_database(&url).await;
 }
