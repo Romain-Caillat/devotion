@@ -4,7 +4,11 @@
 #   docker compose up -d       start / apply an update
 #
 # Only the web service (Caddy) is reachable from outside, on 80 and 443.
-# The database and the API server sit on the stack's private network.
+# The API server sits on the stack's private network; the database is on a
+# second one, without internet, that the web service cannot reach.
+#
+# No service keeps more rights than it needs: every Linux capability is
+# dropped, and the few a service needs are given back by name.
 #
 # Development uses docker-compose.dev.yml instead (bun run db:start).
 
@@ -23,6 +27,14 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+    networks: [db]
+    read_only: true
+    tmpfs: [/run/postgresql, /tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    # The image starts as root, hands its folder to the postgres user, then
+    # becomes that user.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
 
   server:
     build:
@@ -72,6 +84,13 @@ services:
       # (NAS mount, USB drive, synced folder): a backup on the disk that
       # dies does not help.
       - ${DEVOTION_BACKUP_HOST_DIR:-./backups}:/backups
+      # Imports, exports and restores are staged here. On disk, not in
+      # memory: a restore unpacks the whole backup.
+      - tmp:/tmp
+    networks: [default, db]
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
     # Time to finish the requests and the mail under way before a stop.
     stop_grace_period: 1m
     healthcheck:
@@ -114,11 +133,21 @@ services:
       # Keep this volume: losing it means new certificates to trust.
       - caddy_data:/data
       - caddy_config:/config
+    # Not read-only: web-entrypoint.sh writes /etc/caddy/tls.caddy.
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
     depends_on:
       - server
+
+networks:
+  default:
+  db:
+    internal: true
 
 volumes:
   pgdata:
   uploads:
+  tmp:
   caddy_data:
   caddy_config:

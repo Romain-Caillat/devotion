@@ -191,19 +191,22 @@ sidebar shows when the last one succeeded. Details, and how to restore:
 ## 7. Folders the server writes to
 
 The server does not run as an administrator inside its container: it
-runs as a dedicated user, **uid 10001**. It writes to two places only:
+runs as a dedicated user, **uid 10001**, and the rest of its container
+is read-only. It writes to three places only:
 
 - the `uploads` volume (uploaded files), which Docker manages;
 - the backup folder (`./backups`, or `DEVOTION_BACKUP_HOST_DIR`), a
-  folder of this machine.
+  folder of this machine;
+- the `tmp` volume, where imports, exports and restores are staged.
 
-The install script hands both to that user. To do it by hand (after a
+The install script hands the first two to that user. To do it by hand (after a
 manual install, after pointing `DEVOTION_BACKUP_HOST_DIR` at a new
 folder, or once when updating from a version that ran as root):
 
 ```bash
-docker compose run --rm --no-deps --user root --entrypoint chown server \
-  -R 10001:10001 /data/uploads /backups
+docker compose run --rm --no-deps --user root --cap-add CHOWN \
+  --cap-add DAC_OVERRIDE --entrypoint chown server -R \
+  10001:10001 /data/uploads /backups
 docker compose up -d
 ```
 
@@ -664,12 +667,19 @@ answers 403.
 |---|---|---|
 | `web` (Caddy) | HTTPS, certificates, serves the app, forwards `/api` to the server | outside, ports 80 and 443 (behind NetBird: the NetBird address, 443 only) |
 | `server` | the Devotion API, live editing, backups; runs as uid 10001, not root | the private network only |
-| `postgres` | the database | the private network only |
+| `postgres` | the database | `server` only, on a network of its own without internet |
+
+Each service runs without the Linux capabilities it does not need and
+cannot gain new ones; `server` and `postgres` have a read-only system.
+The certificate key given to `web` (`DEVOTION_TLS=files`) must therefore
+belong to root: without those rights, root cannot read another user's
+private file.
 
 | Volume / folder | Holds |
 |---|---|
 | `pgdata` | the database |
 | `uploads` | uploaded files |
+| `tmp` | work files of imports, exports and restores; empty the rest of the time |
 | `caddy_data` | certificates and the local authority |
 | `./backups` (or `DEVOTION_BACKUP_HOST_DIR`) | encrypted backups |
 | `.env` | secrets (mode 600). Keep a copy of the backup passphrase elsewhere |

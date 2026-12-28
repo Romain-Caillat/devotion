@@ -2680,6 +2680,30 @@ utilisable, sans réglage.
 
 ## Épic `platform`
 
+### `platform/harden-containers` · doing
+
+**Why** — If one part of Devotion is broken into, it must not hand over
+the rest. Until now the three containers shared one network and kept
+Docker's default rights: the web service, the only one reachable from
+outside, could talk to the database.
+
+**Scope** — `docker-compose.yml` and what depends on it: the database on
+its own network without internet, reachable by the server only; every
+capability dropped but the few each service needs; no way to gain new
+ones; a read-only system for the server and the database. The web
+service stays writable: its start script writes the TLS choice.
+
+**Done when** — On a throwaway stack: first install, sign-in, upload,
+import, export, backup and restore work; the web container cannot reach
+the database; the database has no way out. Then the same stack runs in
+production.
+
+**Risks** — Merging deploys to production. A certificate key that does
+not belong to root can no longer be read by the web service
+(`docs/install.md`, "What runs where").
+
+**Origin** — Owner, 26 Dec 2026.
+
 ### `platform/ship-native-apps` · todo · plus tard
 
 **Pourquoi** — L'installation chez soi est faite ; il manque encore les
