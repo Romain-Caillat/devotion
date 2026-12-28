@@ -24,6 +24,20 @@ if (typeof Element.prototype.scrollIntoView === 'undefined') {
   Element.prototype.scrollIntoView = function () {}
 }
 
+// Polyfill IntersectionObserver for jsdom (required by @ariakit/react)
+if (typeof globalThis.IntersectionObserver === 'undefined') {
+  globalThis.IntersectionObserver = class IntersectionObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof IntersectionObserver
+}
+
+// Polyfill CSS.supports for jsdom (required by @ariakit/react)
+if (typeof CSS !== 'undefined' && typeof CSS.supports !== 'function') {
+  Object.defineProperty(CSS, 'supports', { value: () => false, configurable: true })
+}
+
 // Recent Node versions expose their own `localStorage` global, which
 // is undefined without `--localstorage-file` and hides jsdom's. Give
 // tests a plain in-memory Storage instead.
