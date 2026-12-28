@@ -4,24 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Vision
 
-**Devotion** is a self-hosted, AI-native personal life platform — a sovereign personal database with a Notion-like core (databases + documents with multi-property support) extended through domain-specific plugins. It replaces fragmented tools with one unified hub covering finances, admin/legal, home automation, health, media, and personal projects.
-
-### Core Values (non-negotiable)
-
-1. **Mental serenity** — offload cognitive burden, never forget anything
-2. **Data sovereignty** — self-hosted, user owns everything, no opaque SaaS
-3. **Minimal effort** — "you live your life, the tool follows"; passive capture, voice, photo/scan
-4. **Reliability over automation** — AI organizes when confident, asks via simple pipeline when in doubt
-5. **Full visibility** — single dashboard across all life domains
-6. **Ease of use** — if it's complicated, it dies; simplicity is existential
-
-### Architecture Strategy
-
-- **Core** = relational database engine with documents, properties, views, filters (Notion-like)
-- **AI layer** = plugged into the core (not plugins), understands everything natively
-- **Security layer** = tiered encryption (zero-knowledge for critical data, granular access control)
-- **Capture layer** = omnivore pipeline feeding the core (photo, voice, API sync, email forward, background watch)
-- **Domain plugins** = Finances, Admin, IoT/Home, Health, Social, Media, Projects — each = views + business logic + API connectors
+**Devotion** is a self-hosted, AI-native personal life platform: databases and documents with a
+Notion-like core, an assistant and plugins around it. Values and strategy: `docs/vision.md`. If it
+is complicated, it dies.
 
 ## Tech Stack
 
@@ -41,26 +26,19 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Unified block architecture — everything is a block (pages, text, databases, entries, views).
 Single `blocks` table with JSONB `properties`. Derived semantic index for cross-database queries.
-See `archive/bmad/planning-artifacts/architecture.md` for full details.
 
 ### Layering rule
 
-Business rules live in `services/`. `db/` is a thin SQL adapter that
-knows nothing about block kinds. There is exactly **one** sanctioned
-exception (`db::blocks::with_schema_locked`) — it is documented, it is
-load-bearing, and it must not be "cleaned up".
+Business rules live in `services/`. `db/` is a thin SQL adapter that knows nothing about block
+kinds. Exactly **one** exception is sanctioned (`db::blocks::with_schema_locked`): it must not be
+"cleaned up". See `docs/platform/server/layering.md`.
 
-**Read `MEMORY.md` before touching the backend, the permission layer,
-or the editor.** It holds the durable decisions, the load-bearing
-invariants (single write source, strip-then-merge, 404-on-deny,
-token hashing), and the traps that already cost a day. Per-story
-implementation narration was retired: it now lives in
-`archive/tickets/<epic>.md`, with the full historical artifacts in
-`archive/bmad/`.
+**Before touching an area, read its sheets in `docs/platform/`.** Most of these rules fail in
+silence when broken.
 
 ## Security Model
 
-3 protection levels chosen per field and per file (Ordinary → Secret/biometrics → YubiKey), decided, not implemented.
+3 protection levels chosen per field and per file (Ordinary → Secret/biometrics → YubiKey), opened on the device only.
 Zanzibar-style permissions (custom Rust, in-memory graph). Device management (trusted/restricted/guest).
 See `docs/security-model.md`, `docs/permission-gaps.md`, `docs/request-flow.md`.
 
@@ -71,8 +49,7 @@ front/          # React frontend (Vite dev server on :3334)
 back/           # Rust/Axum backend (server on :3333)
 src-tauri/      # Tauri 2.x shell (desktop/mobile app)
 shared/         # Shared Rust crate (models, crypto, events)
-docs/           # Architecture reference docs (security, permissions, request flow)
-archive/        # Retired BMad artifacts + completed tickets per epic
+docs/           # Rules, platform sheets, tickets, guides and archive (map: docs/index.md)
 ```
 
 ## Development Commands
@@ -128,16 +105,39 @@ bun run db:reset         # Drop volumes + restart (WARNING: deletes all data)
   `test:back`: `devotion_test` on the same server), create it on first use and apply
   migrations. A bare `cargo test` without `TEST_DATABASE_URL` skips the DB-backed tests.
 
-## Tickets and memory
+## Conventions
 
-- `TICKETS.md` — active backlog. Named epics, named tickets
-  (`epic/verb-object`), never numbered.
-- `MEMORY.md` — durable decisions, invariants, traps. Read it first.
-- `archive/tickets/<epic>.md` — what shipped, one line per ticket.
-- `archive/bmad/` — the retired BMad export (PRD, epics, architecture,
-  per-story artifacts). Historical reference only.
+- **Additive props over forks.** New behaviour on a shared component ships as an optional prop with
+  a default that keeps every existing caller byte-identical (`density`, `wallMode`, `readOnly`).
+  Forking the component is the wrong answer.
+- **Tests earn their place.** A test must fail on a plausible bug in observable behaviour. Never
+  assert wiring, field copies, defaults, forwarding, or source text. An existing test that pins
+  wording or implementation gets deleted, not re-pinned.
+- **Clean cutover.** Migrate every caller; no shims, aliases, or deprecated paths left behind.
+- **Item menus and interface text** have their own sheets: `docs/platform/web-app/item-menus.md`,
+  `docs/platform/web-app/interface-text.md`. Error codes: `docs/platform/server/error-codes.md`.
+
+## Documentation
+
+Start at `docs/index.md` for the map and the templates.
+
+- `docs/rules/`: what Devotion guarantees. `docs/platform/`: how each piece does it.
+- `docs/tickets/`: open work, one page per ticket, named `epic/verb-object`, never numbered.
+- `docs/archive/`: finished tickets and the first plans.
+- `MEMORY.md`: decision history. Read it only to know why something was decided.
+
+Read the rule and the sheet of the area you touch before coding. A decision made in conversation
+becomes a page in the same commit. A ticket holds what is left to do, never what was done.
+
+Before committing a change to the documentation:
+
+```bash
+python3 scripts/doc_kit.py index --write
+python3 scripts/doc_kit.py check
+python3 scripts/doc_kit.py citations --check
+```
 
 ## Communication
 
-- All conversations and documents with the user should be in **French**
-- Document output (code comments, commit messages, technical docs) in **English**
+- Conversations with the user are in **French**
+- Everything written in the project (docs, tickets, code comments, commit messages) is in **English**

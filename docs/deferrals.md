@@ -1,0 +1,9 @@
+# Standing deferrals
+
+Cross-cutting work consciously postponed, with the reason. These are *not* tickets; they are the answer to "why isn't this done".
+
+- **Rate limiting** — setup code, pairing, passkey sign-in, recovery links, household invitation codes, new-device requests and CalDAV app passwords are throttled in-process (20 per address; 5 per account where one is typed; lock doubling from 30 s to 15 min, one audit line per lock). Grant and share-token mint are not. Known trade-off: anyone knowing the owner's email can block "ask a trusted device" (and CalDAV by username), but not passkey sign-in, which names no account.
+- **Pagination** — tree, trash, history and audit routes share one `{ data, nextCursor }` shape (500 per page); callers must follow the cursor. GraphQL collection entries and household-sized admin lists (devices, users, permissions, share tokens, app passwords) are still unbounded.
+- **Encryption levels** — key management, the server data model, the protection, unlock, copy, make-ordinary and set-up screens are built (see [Protected values](platform/protection/sealed-values.md)); the per-block `encryption_tier` column is gone (migration 045). Still deferred: the Secret key behind each device's own biometrics (Secure Enclave, Keystore) and handing it to a new device, which need native code (`access/enforce-encryption-tiers`).
+- **Accessibility auditing** — no axe-core in the suite. Adding the dependency and retrofitting the existing test files is cross-cutting work.
+- **Compaction of the dashboard grid** — a dragged or resized widget makes the ones it covers step aside (`placeWidget`, owner decision of 25 December 2026, replacing free overlap), but holes are never closed: an empty space is a choice. The server still accepts an overlap. A new widget takes the first free spot (`widget_service::add_widget`).

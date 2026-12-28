@@ -1,0 +1,18 @@
+# Overrides of doc-kit's defaults, see scripts/doc_kit.py.
+# Tickets are named `epic/verb-object`: the folder is the epic, the file is `verb-object.md`.
+ticket_title = '^[a-z-]+/([a-z]+)(?:-[a-z]+)+ · .+$'
+code_roots = ["back", "front/src", "shared", "src-tauri", "deploy", "scripts"]
+skip_dirs = [".git", ".claude", "node_modules", "target", "dist", "vendor", "gen", "__pycache__"]
+# These files hold Markdown file names as data (imports, exports, uploads).
+ignore_files = [
+    "scripts/doc_kit.py",
+    "back/src/services/agent_upload_service.rs",
+    "back/src/services/import_markdown.rs",
+    "back/src/services/import_service.rs",
+    "back/src/services/import_source.rs",
+    "back/tests/export_test.rs",
+    "back/tests/import_test.rs",
+    "back/tests/mcp_test.rs",
+    "front/src/features/editor/PageMenu.test.tsx",
+    "shared/src/models/property.rs",
+]

@@ -3,9 +3,9 @@
 //! questions tools (reading an entry, a page, search results) and the
 //! document capture (examples from past entries).
 //!
-//! The rule is the server's own (MEMORY "Protected values: the server
-//! never decrypts"): a protected cell becomes its preview, or nothing
-//! when it has none. Never its ciphertext, never an envelope, never a
+//! The rule is the server's own (see
+//! docs/platform/protection/sealed-values.md): a protected cell becomes
+//! its preview, or nothing when it has none. Never its ciphertext, never an envelope, never a
 //! protected file's header.
 //!
 //! **Not done here, and the caller's job:** permission filtering. Only

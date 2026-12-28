@@ -858,9 +858,9 @@ pub async fn restore_page(
 /// subtree (a page's nested databases, their entries, sub-pages), so the
 /// permission-tuple / share-token / in-memory-graph cleanup below runs
 /// over **every** deleted id, not just the root. Without an FK from
-/// `permissions` to `blocks` nothing cascades on its own (MEMORY, "No
-/// foreign keys on `object_id`"), and a leftover tuple on a recycled id
-/// would be a live grant nobody can see.
+/// `permissions` to `blocks` nothing cascades on its own (see
+/// docs/platform/access/permission-upkeep.md), and a leftover tuple
+/// on a recycled id would be a live grant nobody can see.
 ///
 /// Ordering follows the single-write-source rule: the SQL delete has
 /// already committed inside `blocks::permanent_delete_block`, then the

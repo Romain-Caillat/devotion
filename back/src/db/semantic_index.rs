@@ -114,8 +114,8 @@ where
                 qb.push(" AND value_text <> ").push_bind(v.clone());
             }
             Condition::Text(TextOp::Contains, v) => {
-                // Same escaping as `db::blocks::search_pages` (MEMORY,
-                // "LIKE escaping must be mirrored exactly"): `100%`
+                // Same escaping as `db::blocks::search_pages` (see
+                // docs/platform/server/text-search.md): `100%`
                 // matches a literal `%`, it never widens the match.
                 let escaped = v
                     .replace('\\', r"\\")

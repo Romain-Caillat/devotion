@@ -551,8 +551,8 @@ Closed on 27 Sept 2026:
 - Browser unlock: allowed for Secret, refused for YubiKey.
 - Variant E vs F, delay length, backups vs K_srv: deferred to the household
   stage. The separate recovery vault holds S under its own key, outside
-  Devotion's archives, which answers the backup question (MEMORY.md, section
-  *Backups outlive the database they protect*: archives carry
+  Devotion's archives, which answers the backup question (see
+  `docs/platform/operations/backups.md`: archives carry
   `DEVOTION_TOKEN_HMAC_KEY`, so S must not travel with them).
 
 ### Build estimate (DÉDUIT, not measured)
