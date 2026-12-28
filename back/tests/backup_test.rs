@@ -179,6 +179,48 @@ async fn backup_restores_pages_files_and_permissions_on_a_blank_install() {
     .await;
     assert!(refused.unwrap_err().contains("--force"));
 
+    // With it, the files are replaced and the old ones kept inside the
+    // upload dir. A volume cannot be renamed: the dir itself must stay
+    // the same one, which its inode tells.
+    use std::os::unix::fs::MetadataExt;
+    let inode = std::fs::metadata(&dst_uploads).unwrap().ino();
+    std::fs::write(dst_uploads.join("later.txt"), b"added since").unwrap();
+    backup_service::restore(
+        &dst_cfg,
+        &outcome.archive,
+        "correct horse battery staple",
+        true,
+    )
+    .await
+    .expect("a forced restore over existing data succeeds");
+    assert_eq!(std::fs::metadata(&dst_uploads).unwrap().ino(), inode);
+    assert!(dst_uploads.join("scan.pdf").exists());
+    assert!(!dst_uploads.join("later.txt").exists());
+    let aside = std::fs::read_dir(&dst_uploads)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.is_dir())
+        .expect("the old uploads are kept");
+    assert_eq!(
+        std::fs::read(aside.join("later.txt")).unwrap(),
+        b"added since"
+    );
+
+    // The next backup leaves them out.
+    let dst = PgPool::connect(&dst_url).await.unwrap();
+    let again = backup_service::run_backup(&dst, &dst_cfg).await.unwrap();
+    dst.close().await;
+    let report = backup_service::restore(
+        &dst_cfg,
+        &again.archive,
+        "correct horse battery staple",
+        true,
+    )
+    .await
+    .unwrap();
+    assert_eq!(report.file_count, 1);
+
     for dir in [src_uploads, backups, dst_uploads] {
         let _ = std::fs::remove_dir_all(dir);
     }

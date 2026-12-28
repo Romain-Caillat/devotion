@@ -29,6 +29,8 @@ use sqlx::PgPool;
 const FORMAT_VERSION: u32 = 1;
 const ARCHIVE_PREFIX: &str = "devotion-";
 const ARCHIVE_SUFFIX: &str = ".tar.age";
+/// Folder of the upload dir that keeps what a forced restore replaced.
+const ASIDE_PREFIX: &str = "pre-restore-";
 const STATUS_FILE: &str = "status.json";
 /// Headroom kept free on the destination on top of the estimated size.
 const SPACE_MARGIN_BYTES: u64 = 64 * 1024 * 1024;
@@ -295,18 +297,16 @@ fn write_archive(cfg: &BackupConfig, passphrase: String) -> Result<BackupOutcome
             ));
         }
 
-        let file_count = if cfg.storage_root.is_dir() {
-            fs::read_dir(&cfg.storage_root)
-                .map(|d| d.flatten().count() as u64)
-                .unwrap_or(0)
+        let uploads = if cfg.storage_root.is_dir() {
+            live_uploads(&cfg.storage_root).map_err(|e| format!("cannot list uploads: {e}"))?
         } else {
-            0
+            Vec::new()
         };
         let manifest = Manifest {
             format_version: FORMAT_VERSION,
             created_at: now,
             app_version: env!("CARGO_PKG_VERSION").to_string(),
-            file_count,
+            file_count: uploads.len() as u64,
             hmac_key_fingerprint: cfg.token_hmac_key.as_deref().map(fingerprint),
         };
 
@@ -339,8 +339,17 @@ fn write_archive(cfg: &BackupConfig, passphrase: String) -> Result<BackupOutcome
             tar.append_path_with_name(&dump, "db.dump")
                 .map_err(|e| format!("cannot add dump to archive: {e}"))?;
             if cfg.storage_root.is_dir() {
-                tar.append_dir_all("uploads", &cfg.storage_root)
+                tar.append_dir("uploads", &cfg.storage_root)
                     .map_err(|e| format!("cannot add uploads to archive: {e}"))?;
+                for path in &uploads {
+                    let name = Path::new("uploads").join(path.file_name().unwrap_or_default());
+                    if path.is_dir() {
+                        tar.append_dir_all(&name, path)
+                    } else {
+                        tar.append_path_with_name(path, &name)
+                    }
+                    .map_err(|e| format!("cannot add uploads to archive: {e}"))?;
+                }
             }
             tar.finish()
                 .map_err(|e| format!("cannot finish archive: {e}"))?;
@@ -439,7 +448,7 @@ pub struct RestoreReport {
 /// state live in its memory. A database that already holds blocks, or an
 /// upload dir that already holds files, is refused unless `force` is set;
 /// with `force` the schema is dropped and the old uploads are moved
-/// aside (never deleted).
+/// aside (never deleted), into a folder of the upload dir.
 pub async fn restore(
     cfg: &BackupConfig,
     archive: &Path,
@@ -462,7 +471,7 @@ pub async fn restore(
             .fetch_one(&pool)
             .await
             .map_err(|e| format!("cannot inspect the target database: {e}"))?;
-    let has_uploads = fs::read_dir(&cfg.storage_root).is_ok_and(|mut d| d.next().is_some());
+    let has_uploads = live_uploads(&cfg.storage_root).is_ok_and(|u| !u.is_empty());
     if (has_blocks || has_uploads) && !force {
         return Err(
             "the target installation already holds data; re-run with --force to replace it \
@@ -482,6 +491,12 @@ pub async fn restore(
         let manifest = tokio::task::spawn_blocking(move || unpack(&archive, &dest, &pass))
             .await
             .map_err(|e| format!("unpack task panicked: {e}"))??;
+
+        // Before the database: if the files cannot move, nothing is lost.
+        if has_uploads {
+            set_uploads_aside(&cfg.storage_root)
+                .map_err(|e| format!("cannot move existing uploads aside: {e}"))?;
+        }
 
         sqlx::query("DROP SCHEMA public CASCADE")
             .execute(&pool)
@@ -511,14 +526,6 @@ pub async fn restore(
             ));
         }
 
-        if has_uploads {
-            let aside = cfg.storage_root.with_file_name(format!(
-                "uploads.pre-restore-{}",
-                Utc::now().format("%Y%m%d-%H%M%S")
-            ));
-            fs::rename(&cfg.storage_root, &aside)
-                .map_err(|e| format!("cannot move existing uploads aside: {e}"))?;
-        }
         fs::create_dir_all(&cfg.storage_root)
             .map_err(|e| format!("cannot create upload dir: {e}"))?;
         let restored_uploads = staging.join("uploads");
@@ -572,6 +579,37 @@ fn unpack(archive: &Path, dest: &Path, passphrase: &str) -> Result<Manifest, Str
         return Err("backup has no database dump".into());
     }
     Ok(manifest)
+}
+
+/// What the upload dir holds, without the uploads earlier restores set aside.
+fn live_uploads(root: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut paths = Vec::new();
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
+        if !entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with(ASIDE_PREFIX)
+        {
+            paths.push(entry.path());
+        }
+    }
+    Ok(paths)
+}
+
+/// Move the uploads into a folder of the upload dir. Not the dir itself: in
+/// Docker it is a mounted volume, which cannot be renamed.
+fn set_uploads_aside(root: &Path) -> io::Result<()> {
+    let uploads = live_uploads(root)?;
+    let aside = root.join(format!(
+        "{ASIDE_PREFIX}{}",
+        Utc::now().format("%Y%m%d-%H%M%S")
+    ));
+    fs::create_dir(&aside)?;
+    for path in uploads {
+        fs::rename(&path, aside.join(path.file_name().unwrap_or_default()))?;
+    }
+    Ok(())
 }
 
 fn copy_dir(from: &Path, to: &Path) -> io::Result<()> {

@@ -65,7 +65,9 @@ cargo run --manifest-path back/Cargo.toml -- backup # from a checkout
    is replaced without asking. An installation that already holds pages
    or files is refused unless you add `--force`; with `--force` the
    database content is replaced and the existing uploads are moved
-   aside to `uploads.pre-restore-<date>`, never deleted.
+   aside, never deleted: they go to `pre-restore-<date>` inside the
+   upload folder. Backups leave that folder out; delete it once the
+   restored files look right.
 4. If the command warns about `DEVOTION_TOKEN_HMAC_KEY`, set the value
    it prints before starting the server; otherwise share links from the
    backup stop working and everyone has to sign in again.
