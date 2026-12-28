@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-security-key-assert"
+description = "Enables the security_key_assert command without any pre-configured scope."
+commands.allow = ["security_key_assert"]
+
+[[permission]]
+identifier = "deny-security-key-assert"
+description = "Denies the security_key_assert command without any pre-configured scope."
+commands.deny = ["security_key_assert"]

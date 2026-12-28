@@ -291,3 +291,33 @@ describe('backup YubiKey', () => {
     expect(apiMock.registerPasskey).not.toHaveBeenCalled()
   })
 })
+
+describe('Touch ID on the Mac app, Face ID on the iPhone app (access/unlock-in-installed-app)', () => {
+  it.each([
+    ['Macintosh', 0],
+    ['iPhone', 5],
+  ])('%s: is given the Secret key by the card, opens it alone, and tells the server nothing', async (userAgent, maxTouchPoints) => {
+    const kept = new Map<string, string>()
+    const invoke = vi.fn(async (cmd: string, args: { keyId: string; key: string }) => {
+      if (cmd === 'touch_id_has') return kept.has(args.keyId)
+      if (cmd === 'touch_id_seal') return void kept.set(args.keyId, args.key)
+      if (cmd === 'touch_id_open') return kept.get(args.keyId)
+      throw new Error(cmd)
+    })
+    touch = fakeKey(1)
+    await setUpProtection('platform', new UnlockSession())
+    const words = generateRecoveryWords()
+    await createRecoveryCard(words, { kdf: LIGHT, session: new UnlockSession() })
+    const before = structuredClone(server.copies)
+
+    vi.stubGlobal('__TAURI_INTERNALS__', { invoke })
+    vi.stubGlobal('navigator', { userAgent, maxTouchPoints, credentials: undefined })
+    await grantPasskey({ kind: 'card', words }, 'platform', new UnlockSession())
+    expect(server.copies).toEqual(before)
+
+    const session = new UnlockSession()
+    await unlockWithPasskey('secret', session)
+    expect(session.isUnlocked('secret')).toBe(true)
+    expect(session.isUnlocked('yubikey')).toBe(false)
+  })
+})

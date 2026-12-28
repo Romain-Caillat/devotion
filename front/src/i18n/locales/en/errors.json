@@ -183,6 +183,16 @@
     "WRONG_PASSKEY": "That is not the YubiKey you just added. Touch the new YubiKey.",
     "ALREADY_SET_UP": "Protection is already set up on this account.",
     "REGISTERED_WITHOUT_KEYS": "The YubiKey is registered but did not receive your keys. Finish with “Give a passkey access”, then “A YubiKey already registered”.",
-    "REGISTERED_NOT_A_YUBIKEY": "That is not a YubiKey: the device touched (Face ID, Touch ID, a phone or a synced passkey) was added to your passkeys but received no key. Remove it from the passkey list, then start again touching the YubiKey."
+    "REGISTERED_NOT_A_YUBIKEY": "That is not a YubiKey: the device touched (Face ID, Touch ID, a phone or a synced passkey) was added to your passkeys but received no key. Remove it from the passkey list, then start again touching the YubiKey.",
+    "YUBIKEY_NOT_FOUND": "No YubiKey found, or several at once. Plug in only one, then try again.",
+    "YUBIKEY_PIN_WRONG": "Wrong PIN. After 8 wrong PINs in a row, the YubiKey locks.",
+    "YUBIKEY_PIN_LOCKED": "This YubiKey is locked, or has 3 PIN tries left or fewer. Devotion stops there to protect it. Unplug it, plug it back, then unlock it once with its PIN in the browser.",
+    "YUBIKEY_NO_PIN": "This YubiKey has no PIN. Set one first, in Yubico Authenticator or the browser.",
+    "YUBIKEY_NO_ANSWER": "The YubiKey was not touched in time. Try again.",
+    "YUBIKEY_FAILED": "The YubiKey did not answer as expected. Unplug it, plug it back, then try again.",
+    "TOUCH_ID_UNAVAILABLE": "Touch ID cannot be used on this Mac right now. Check that a fingerprint is set up and the lid is open.",
+    "FACE_ID_NOT_SET_UP": "Face ID does not open your Secret fields on this iPhone yet. Turn it on in Settings, Data protection, with your recovery card.",
+    "FACE_ID_UNAVAILABLE": "Face ID did not open your Secret fields. Check in the iPhone's settings that Devotion may use it, then try again. If you set up Face ID again since, turn it on once more here with your recovery card.",
+    "PASSKEY_NOT_ON_IPHONE": "The iPhone app cannot use your passkeys or YubiKeys for this. Do it in the Mac app or the browser; YubiKey fields open in the Mac app only."
   }
 }

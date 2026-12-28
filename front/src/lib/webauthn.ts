@@ -19,7 +19,14 @@
  * when the credential is created), and the `*Detailed` variants hand
  * back what the server never sees: whether PRF is on, and a PRF output.
  * A PRF output is key material: it never goes into the JSON sent back.
+ *
+ * access/unlock-in-installed-app — in the Mac app the system refuses the
+ * server's passkeys: an assertion goes to the YubiKey over USB instead
+ * (`nativeUnlock.ts`). The iPhone app has no such way and says so.
  */
+import { CryptoError } from './crypto/errors'
+import { isIosApp } from './crypto/session'
+import { isMacApp, nativeAssertion } from './nativeUnlock'
 
 /** Whether this browser can use passkeys here (secure context + API). */
 export function passkeysSupported(): boolean {
@@ -163,6 +170,8 @@ export async function getPasskeyDetailed(
 ): Promise<Assertion> {
   const pk = options.publicKey as Json
   const allow = descriptors(pk.allowCredentials)
+  if (isMacApp() && allow && allow.length > 0) return nativeAssertion(pk, extensions)
+  if (isIosApp() && allow && allow.length > 0) throw new CryptoError('PASSKEY_NOT_ON_IPHONE')
   const publicKey: PublicKeyCredentialRequestOptions = {
     ...(pk as PublicKeyCredentialRequestOptions),
     challenge: base64urlToBuffer(pk.challenge),

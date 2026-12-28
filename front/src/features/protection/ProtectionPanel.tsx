@@ -7,8 +7,9 @@ import { Textarea } from '@/components/ui/textarea'
 import { listKeyCopies, listPasskeys } from '@/lib/api'
 import { addBackupYubiKey, grantPasskey, setUpProtection } from '@/lib/crypto/enrol'
 import type { AuthenticatorKind } from '@/lib/crypto/prf'
-import { isInstalledApp } from '@/lib/crypto/session'
-import { unlockWithPasskey } from '@/lib/crypto/unlock'
+import { isInstalledApp, isIosApp } from '@/lib/crypto/session'
+import { currentCopies, unlockWithPasskey } from '@/lib/crypto/unlock'
+import { forgetTouchId, isMacApp, touchIdHolds } from '@/lib/nativeUnlock'
 import { errorText } from '@/features/settings/errorText'
 import { formatDate } from '@/lib/format'
 import { passkeysSupported } from '@/lib/webauthn'
@@ -62,12 +63,20 @@ export function ProtectionPanel() {
   const [cardOpen, setCardOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  /** The Secret key this device opens by Touch ID or Face ID, if any. */
+  const [touchIdKey, setTouchIdKey] = useState<string | null>(null)
   const installed = isInstalledApp()
+  const mac = isMacApp()
+  const ios = isIosApp()
+  const own = ios ? 'faceId' : 'touchId'
+  const canAsk = mac || passkeysSupported()
   const prf = usePrfSupport()
 
   const refresh = useCallback(() => {
     Promise.all([listPasskeys(), listKeyCopies()])
-      .then(([passkeys, copies]) => {
+      .then(async ([passkeys, copies]) => {
+        const keyId = currentCopies(copies, 'secret')[0]?.keyId
+        setTouchIdKey(keyId && (await touchIdHolds(keyId)) ? keyId : null)
         setStatus(protectionStatus(passkeys, copies))
         setLoadError(null)
       })
@@ -96,7 +105,7 @@ export function ProtectionPanel() {
   return (
     <div className="flex flex-col gap-3">
       <p className="text-muted-foreground">{t('intro')}</p>
-      {prf === false && (
+      {prf === false && !mac && !ios && (
         <p role="note" className="text-destructive">
           {t('prfUnsupported')}
         </p>
@@ -115,19 +124,39 @@ export function ProtectionPanel() {
           <p className="font-medium">{t('setup.title')}</p>
           <p className="text-muted-foreground">{t('setup.body')}</p>
           {!installed && <p className="text-xs text-muted-foreground">{t('setup.browserYubikey')}</p>}
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" disabled={busy || !passkeysSupported()} onClick={() => setUp('platform')}>
-              {t('setup.withDevice')}
-            </Button>
-            <Button size="sm" variant="outline" disabled={busy || !passkeysSupported()} onClick={() => setUp('security-key')}>
+          {ios && <p>{t('faceId.elsewhere')}</p>}
+          {!ios && <div className="flex flex-wrap gap-2">
+            {/* On the Mac, Touch ID is added after: it cannot sign for the server. */}
+            {!mac && (
+              <Button size="sm" disabled={busy || !canAsk} onClick={() => setUp('platform')}>
+                {t('setup.withDevice')}
+              </Button>
+            )}
+            <Button size="sm" variant="outline" disabled={busy || !canAsk} onClick={() => setUp('security-key')}>
               {t('setup.withYubikey')}
             </Button>
-          </div>
+          </div>}
           {busy && <p className="text-muted-foreground">{t('setup.waiting')}</p>}
         </div>
       ) : (
         <>
           <StatusList status={status} />
+          {touchIdKey && (
+            <div className="flex items-center justify-between gap-2 rounded-md border border-border px-3 py-2">
+              <span className="flex flex-col">
+                <span className="font-medium">{t(`${own}.title`)}</span>
+                <span className="text-xs text-muted-foreground">{t('status.opensSecret')}</span>
+              </span>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => void run(() => forgetTouchId(touchIdKey), t(`${own}.removed`), t(`${own}.removeFailed`))}
+              >
+                {t(`${own}.remove`)}
+              </Button>
+            </div>
+          )}
           <Warnings status={status} installed={installed} />
           {mode === 'backup' ? (
             <BackupForm
@@ -140,23 +169,33 @@ export function ProtectionPanel() {
             />
           ) : mode === 'grant' ? (
             <GrantForm
+              mac={mac}
+              ios={ios}
               hasCard={status.cardCreatedAt !== null}
               busy={busy}
               onCancel={() => setMode('idle')}
               onSubmit={(source, target) =>
-                void run(() => grantPasskey(source, target), t('grant.done'), t('grant.failed'))
+                void run(
+                  () => grantPasskey(source, target),
+                  (mac || ios) && target === 'platform' ? t(`${own}.done`) : t('grant.done'),
+                  t('grant.failed'),
+                )
               }
             />
           ) : (
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="outline" onClick={() => setMode('backup')} disabled={busy}>
-                {t('backup.button')}
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => setCardOpen(true)} disabled={busy}>
-                {status.cardCreatedAt ? t('card.regenerate') : t('card.create')}
-              </Button>
+              {!mac && !ios && (
+                <Button size="sm" variant="outline" onClick={() => setMode('backup')} disabled={busy}>
+                  {t('backup.button')}
+                </Button>
+              )}
+              {!ios && (
+                <Button size="sm" variant="outline" onClick={() => setCardOpen(true)} disabled={busy}>
+                  {status.cardCreatedAt ? t('card.regenerate') : t('card.create')}
+                </Button>
+              )}
               <Button size="sm" variant="outline" onClick={() => setMode('grant')} disabled={busy}>
-                {t('grant.button')}
+                {t(ios ? 'faceId.button' : 'grant.button')}
               </Button>
               <Button
                 size="sm"
@@ -168,6 +207,8 @@ export function ProtectionPanel() {
               </Button>
             </div>
           )}
+          {mac && mode === 'idle' && <p className="text-xs text-muted-foreground">{t('backup.macApp')}</p>}
+          {ios && mode === 'idle' && <p className="text-xs text-muted-foreground">{t('faceId.limits')}</p>}
           <RecoveryCardDialog
             open={cardOpen}
             replacing={status.cardCreatedAt !== null}
@@ -267,18 +308,23 @@ function BackupForm({
 }
 
 function GrantForm({
+  mac,
+  ios,
   hasCard,
   busy,
   onCancel,
   onSubmit,
 }: {
+  mac: boolean
+  /** Only the card opens the keys there, and only Face ID can receive one. */
+  ios: boolean
   hasCard: boolean
   busy: boolean
   onCancel: () => void
   onSubmit: (source: { kind: 'passkey' } | { kind: 'card'; words: string }, target: AuthenticatorKind) => void
 }) {
   const { t } = useTranslation(['protection', 'common'])
-  const [source, setSource] = useState<'passkey' | 'card'>('passkey')
+  const [source, setSource] = useState<'passkey' | 'card'>(ios ? 'card' : 'passkey')
   const [words, setWords] = useState('')
   const [target, setTarget] = useState<AuthenticatorKind>('platform')
   return (
@@ -289,9 +335,9 @@ function GrantForm({
         onSubmit(source === 'card' ? { kind: 'card', words } : { kind: 'passkey' }, target)
       }}
     >
-      <p className="font-medium">{t('grant.title')}</p>
-      <p className="text-muted-foreground">{t('grant.intro')}</p>
-      <fieldset className="flex flex-col gap-1">
+      <p className="font-medium">{t(ios ? 'faceId.button' : 'grant.title')}</p>
+      <p className="text-muted-foreground">{t(ios ? (hasCard ? 'faceId.intro' : 'faceId.noCard') : mac ? 'grant.introMac' : 'grant.intro')}</p>
+      {!ios && <fieldset className="flex flex-col gap-1">
         <legend className="font-medium">{t('grant.sourceLabel')}</legend>
         <label className="flex items-center gap-2">
           <input type="radio" name="grant-source" checked={source === 'passkey'} onChange={() => setSource('passkey')} />
@@ -307,8 +353,8 @@ function GrantForm({
           />
           {t('grant.sourceCard')}
         </label>
-      </fieldset>
-      {source === 'card' && (
+      </fieldset>}
+      {source === 'card' && hasCard && (
         <label className="flex flex-col gap-1">
           <span className="font-medium">{t('grant.wordsLabel')}</span>
           <Textarea
@@ -322,11 +368,11 @@ function GrantForm({
           <span className="text-xs text-muted-foreground">{t('grant.wordsHint')}</span>
         </label>
       )}
-      <fieldset className="flex flex-col gap-1">
+      {!ios && <fieldset className="flex flex-col gap-1">
         <legend className="font-medium">{t('grant.targetLabel')}</legend>
         <label className="flex items-center gap-2">
           <input type="radio" name="grant-target" checked={target === 'platform'} onChange={() => setTarget('platform')} />
-          {t('grant.targetDevice')}
+          {t(mac ? 'touchId.title' : 'grant.targetDevice')}
         </label>
         <label className="flex items-center gap-2">
           <input
@@ -337,13 +383,13 @@ function GrantForm({
           />
           {t('grant.targetYubikey')}
         </label>
-      </fieldset>
+      </fieldset>}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="ghost" size="sm" onClick={onCancel} disabled={busy}>
           {t('common:actions.cancel')}
         </Button>
         <Button type="submit" size="sm" disabled={busy || (source === 'card' && !words.trim())}>
-          {busy ? t('grant.waiting') : t('grant.submit')}
+          {busy ? t(ios ? 'faceId.waiting' : 'grant.waiting') : t(ios ? 'faceId.submit' : 'grant.submit')}
         </Button>
       </div>
     </form>

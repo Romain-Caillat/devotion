@@ -1,5 +1,6 @@
 import { i18n } from '@/i18n'
 import { tooManyAttemptsMessage } from './api'
+import { cryptoErrorMessage } from './crypto/errors'
 import { apiErrorMessage } from './errorMessages'
 import { isPasskeyCancel } from './webauthn'
 
@@ -14,5 +15,6 @@ export function passkeyErrorMessage(err: unknown, fallback: string): string {
   const throttled = tooManyAttemptsMessage(err)
   if (throttled) return throttled
   if (isPasskeyCancel(err)) return i18n.t('errors:passkey.cancelled')
-  return apiErrorMessage(err) ?? fallback
+  // The Mac app's YubiKey says why it refused (wrong PIN, none plugged in).
+  return cryptoErrorMessage(err) ?? apiErrorMessage(err) ?? fallback
 }

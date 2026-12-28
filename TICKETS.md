@@ -24,12 +24,12 @@ le récit de ce qui a été livré (→ `archive/tickets/`).
 | --- | --- | --- |
 | `databases` | 1 | Une base affichée dans une autre page, avec ses propres filtres |
 | `editor` | 2 | Page intégrée modifiable sur place, boutons d'action |
-| `dashboards` | 4 | Le tableau de bord est l'écran d'accueil ; dashboards from agents |
-| `access` | 6 | Connexion sans mot de passe, foyer, niveaux de chiffrement, menu du compte |
+| `dashboards` | 5 | Le tableau de bord est l'écran d'accueil ; dashboards from agents, widgets that unlock |
+| `access` | 7 | Connexion sans mot de passe, foyer, niveaux de chiffrement, protected spaces, menu du compte |
 | `global-query` | 0 | Terminé : chercher et voir à travers toutes les bases |
 | `calendar-server` | 3 | Devotion vu comme un serveur d'agenda et de contacts, événements avec lieu et alarme |
-| `capture` | 9 | Photo, voix, mail (lecture, recherche, lu/non lu, envoi) : la saisie sans saisie |
-| `intelligence` | 15 | Questions, assistant qui agit dans l'espace, agents extérieurs (MCP) depuis tous les appareils, partage page par page avec Claude et son activité, dépôt d'une réflexion, plafond de dépense, cache des modèles, automatisations |
+| `capture` | 10 | Photo, voix, mail (lecture, recherche, lu/non lu, envoi) : la saisie sans saisie, bank and payslips |
+| `intelligence` | 17 | Questions, assistant qui agit dans l'espace, agents extérieurs (MCP) depuis tous les appareils, partage page par page avec Claude et son activité, dépôt d'une réflexion, plafond de dépense, cache des modèles, automatisations, lending protected data |
 | `alerts` | 5 | Notifications proactives et briefing quotidien |
 | `platform` | 8 | Applis natives (plus tard), hors-ligne, mobile (fin), menus, signalement, démarrage avec la machine, tests instables |
 | `plugins` | 8 | Services outside Devotion that bring panels and actions; the desk knob first |
@@ -649,6 +649,43 @@ it, without a click in the dashboard screen.
 
 **Origin** — Conversation of 25 Dec 2026.
 
+### `dashboards/unlock-protected-widgets` · todo
+
+**Goal** — One dashboard shows everything. The finance widgets stay locked
+until Face ID or a YubiKey, while the others show as usual. The dashboard
+itself has no level: each widget takes the protection of its source.
+Design: `docs/protected-spaces.md`, *Dashboards*.
+
+**Scope** — List, metric and calendar widgets whose source is in a
+protected space, in the installed app. In a browser they offer "Open in
+the app".
+
+**Steps**
+
+1. Locked state: the space's name, a padlock, one "Unlock" button.
+2. One gesture opens every widget of the owner's spaces; all close again
+   after 15 minutes or when the screen sleeps.
+3. Lists, filters and totals computed on the device, over every record.
+4. Widget settings (column, filter, title) encrypted with the space.
+
+**Done when**
+
+- On a mixed dashboard, ordinary widgets load without any gesture, and one
+  gesture opens all the finance ones.
+- A locked widget gives no number, column name or filter, on screen or in
+  the server's answers.
+- A sum over 5,000 payments is exact, to the cent.
+- A wall display, a share link and another household member never open it.
+
+**Risks**
+
+- The metric widget stops at 1,000 entries and adds floating-point numbers
+  today. Neither is acceptable for money.
+
+**Depends on** — `access/encrypt-whole-pages`.
+
+**Origin** — Owner's request, 26 December 2026.
+
 ---
 
 ## Épic `access`
@@ -1171,32 +1208,110 @@ ou un IBAN est lisible par le serveur comme n'importe quel titre.
   du foyer. Détails dans `docs/zero-knowledge-recovery.md`, section
   *Décision retenue*, le mémo sur la récupération des champs secrets.
 
-### `access/encrypt-whole-pages` · todo · à spécifier
+### `access/unlock-in-installed-app` · doing
 
-**Pourquoi** — Les niveaux Secret et YubiKey chiffrent de bout en bout,
-mais champ par champ : titres, dates et corps de page restent lisibles
-par le serveur. Pour une page Santé ou un dossier Administratif, le
-propriétaire veut tout protéger d'un geste. Revient sur la décision du
-27 septembre (« des champs et des fichiers, pas des bases entières »).
+✅ 26 December 2026, on the owner's Mac (reported by the owner): the trial
+passed, then the app itself, built from `feature/unlock-in-installed-app`,
+opened Secret and YubiKey fields. Face ID in the iPhone app is written on the
+same branch. **Left**: build it for the iPhone, turn Face ID on with the
+recovery card and open a Secret field.
 
-**Périmètre pressenti** — Une page ou une base entière en Secret ou
-YubiKey : titre, corps, propriétés et fichiers chiffrés sur l'appareil ;
-le serveur n'en voit qu'un nom de remplacement.
+**Goal** — In the installed app, Face ID, Touch ID or a YubiKey releases
+an encryption key. Everything about protected spaces rests on it, so it
+comes first, as a trial on real devices.
+Design: `docs/protected-spaces.md`, *Where a space opens*.
 
-**Ce que ça coûte** — Dans ces pages : plus de recherche côté serveur,
-plus d'assistant (sauf modèle appelé depuis l'appareil), plus d'agendas
-ni de carnets exposés, plus de formules ni de vues calculées par le
-serveur ; l'édition à plusieurs est à repenser, puisque le serveur
-fusionne aujourd'hui les modifications.
+**Why now** — The app's address is not the server's, so the system refuses
+it the server's passkeys. Secret fields can open in a browser only, and
+YubiKey fields, refused in a browser, open nowhere (DÉDUIT from the code).
 
-**Questions ouvertes** — Recherche sur l'appareil ? Édition à plusieurs
-et hors ligne ? Partage dans le foyer (remettre la clé à chaque
-membre) ?
+**Scope** — `src-tauri/`: native code, no change to the server. The Mac
+first, then the iPhone for Face ID. YubiKey on the iPhone is out.
 
-**Quand** — Après `platform/encrypt-server-disk` et la fin de
-`access/enforce-encryption-tiers`.
+**Steps**
 
-**Origine** — Demande du propriétaire, 1er octobre 2026.
+1. Mac, Touch ID: store a random key that the system releases only after
+   the biometric check; read it back after a restart of the app.
+2. Mac, YubiKey: get the same secret twice from the same key over USB
+   (CTAP2 `hmac-secret`), and a different one from another YubiKey.
+3. iPhone, Face ID: same as step 1.
+4. Write down what each needed (signing, entitlements, system prompts) in
+   `docs/protected-spaces.md`.
+5. If it holds: keep it as a Tauri plugin and open today's Secret and
+   YubiKey fields with it.
+
+**Done when**
+
+- On the owner's Mac, a test value encrypted before a restart opens with
+  Touch ID, and separately with each YubiKey.
+- On the owner's iPhone, the same with Face ID.
+- Cancelling the gesture, or using an unknown YubiKey, opens nothing and
+  says why.
+- A YubiKey field opens in the Mac app.
+
+**If it fails** — One gesture out of two is enough to go on, with the other
+left out. If neither works, stop and reopen the design.
+
+**Risks**
+
+- 🔴 NON MESURÉ: Face ID on a real iPhone.
+- Cannot be tested on the server or in CI: it needs the owner, their
+  devices and both YubiKeys.
+
+**Origin** — Found while designing protected spaces, 26 December 2026.
+
+### `access/encrypt-whole-pages` · todo
+
+**Goal** — A *protected space*: a page set once as protected, whose whole
+content is encrypted on the device, sub-pages, databases and files
+included. The server, and anyone live on it, cannot read it. Extends the
+27 September decision (fields and files), which stays for single values.
+Design: `docs/protected-spaces.md`.
+
+**Scope** — First version: one person, new empty spaces, created, read and
+edited in the installed app, filled by hand or by importing a file there.
+
+*Out*: sharing with the household, co-editing, converting existing pages,
+opening in a browser, a space that only a YubiKey opens.
+
+**Steps**
+
+1. Keys: `K_spaces` per person, a key pair per space, copies behind Face
+   ID / Touch ID and YubiKeys, a recovery card of its own. Library and
+   format chosen and written in the design note before any code.
+2. Server: stores encrypted records it cannot read, and refuses clear
+   content inside a space. Every reader of blocks skips them: search,
+   semantic index, history, export, CalDAV, CardDAV, assistant, MCP.
+3. App: create a space, unlock, lock now, automatic lock after 15 minutes
+   or on screen sleep. A content security policy for the web view.
+4. Pages and databases in a space: edit, filter, sort, search and total on
+   the device, over every record.
+5. Offline copy kept encrypted under the space's key.
+6. Import of a bank file (CSV) in the app.
+
+**Done when**
+
+- A payments database made in a space holds no title, value, column name,
+  option or file name readable in the server's database, files, logs or a
+  backup: checked by searching all of them for known words.
+- Every route that returns blocks, and the MCP endpoint, is tested against
+  a space and gives no content.
+- The space opens on a second device after its approval, and from the
+  recovery card alone.
+- A space cannot be created without a recovery card or a spare YubiKey.
+- A record altered or added by the server is refused by the app, visibly.
+
+**Risks**
+
+- 🔴 All keys lost means all content lost. No way back, by design.
+- A large change: views, editor and offline copy rely on the server's
+  answers today. Split into one ticket per step when it starts.
+- ⚠️ The server still sees how many records there are, their size and their
+  dates.
+
+**Depends on** — `access/unlock-in-installed-app`.
+
+**Origin** — Owner's requests, 1 October and 26 December 2026.
 
 ---
 
@@ -1815,6 +1930,38 @@ archiver ni marquer lu dans la vraie boîte.
   changement d'un mail existant). Gmail reste laissé au fournisseur.
 
 **Origine** — Demande du propriétaire, 2 octobre 2026.
+
+### `capture/collect-finances` · todo · à spécifier
+
+**Goal** — Bank transactions and payslips arrive in the finance space on
+their own, without the server ever reading them.
+Design: `docs/protected-spaces.md`, *Collecting*.
+
+**Expected scope** — A collector in its own container, outside Devotion. It
+fetches, encrypts with the space's public key, signs and files. Devotion
+receives encrypted records only. Its token can create records in that space
+and nothing else.
+
+**To settle before writing the criteria**
+
+- How to reach the owner's bank: which banks, direct access or an
+  aggregator (who would see the transactions), how often consent must be
+  renewed, how far back it reads.
+- Where payslips come from: mail, an employer's portal, a file dropped by
+  hand. By mail, how to keep them out of the copy Devotion makes in clear.
+- How to recognise a duplicate, since the collector cannot read back what
+  it filed.
+
+**Risks**
+
+- 🔴 The collector sees the data on arrival and holds the bank access. Root
+  on the Proxmox host can read it. Its bank access must be read-only.
+- The space's public key is installed by hand: fetched from Devotion, an
+  attacker there could replace it with theirs.
+
+**Depends on** — `access/encrypt-whole-pages`.
+
+**Origin** — Owner's request, 26 December 2026.
 
 ---
 
@@ -2600,6 +2747,52 @@ repose la question.
 
 **Origine** — Question du propriétaire, 7 oct. 2026, sur le prix de
 Mistral chez OpenRouter.
+
+### `intelligence/lend-to-agents` · todo
+
+**Goal** — For a tax return, the owner lends chosen protected data to the
+model they want, Claude through MCP for example, for as long as the work
+takes. Nothing is readable by a model otherwise.
+Design: `docs/protected-spaces.md`, *Lending to a model*.
+
+**Scope** — The Mac app serves the MCP tools itself, to a program on the
+same Mac (Claude Desktop, Claude Code, a local model). The data never goes
+through the Devotion server.
+
+*Out*: the remote path (Claude on the web or the phone), where the server
+would see what is read. A later ticket, with that warning.
+
+**Steps**
+
+1. "Lend…" on a space: which databases or only their totals, read or read
+   and create pages, how long, to whom; then Face ID or YubiKey.
+2. Local MCP server: loopback address only, a token made for each loan.
+3. A banner with "Stop" while it lasts, and a log of what was read.
+4. Pages the model creates are encrypted in the space.
+
+**Done when**
+
+- Claude on the Mac reads a lent database and creates a page in the space;
+  that page is unreadable on the server.
+- A database that was not lent, and any call after "Stop" or the end of the
+  loan, gets nothing.
+- The loan survives the Devotion window being hidden, while the rest of the
+  space locks as usual.
+- Another program on the Mac without the token gets nothing.
+- `/api/mcp` on the server still gives nothing from a space.
+
+**Risks**
+
+- ⚠️ What a model has received cannot be taken back: it stays in the
+  conversation and with an online provider. The screen says so before the
+  gesture.
+- Text inside the lent data (a payment label) can try to give the model
+  instructions. It must have no tool that sends data elsewhere on
+  Devotion's side; the other tools of the client are out of our hands.
+
+**Depends on** — `access/encrypt-whole-pages`.
+
+**Origin** — Owner's request, 26 December 2026.
 
 ---
 

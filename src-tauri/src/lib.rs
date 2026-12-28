@@ -1,5 +1,8 @@
 mod app_link;
 mod commands;
+#[cfg(target_os = "macos")]
+mod security_key;
+mod touch_id;
 pub mod vault;
 
 use tauri::Manager;
@@ -74,6 +77,11 @@ pub fn run() {
             commands::session_token_get,
             commands::session_token_set,
             commands::app_link_take,
+            commands::security_key_assert,
+            commands::touch_id_has,
+            commands::touch_id_seal,
+            commands::touch_id_open,
+            commands::touch_id_forget,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

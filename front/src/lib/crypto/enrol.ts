@@ -28,6 +28,7 @@ import {
   registerPasskey,
   stepUpOptions,
 } from '../api'
+import { isMacApp, keepForTouchId, keepsOwnCopy } from '../nativeUnlock'
 import { createPasskeyDetailed } from '../webauthn'
 import { type Bytes, b64url, fromB64url, wipe } from './bytes'
 import { CryptoError } from './errors'
@@ -229,7 +230,7 @@ export async function createLevelKey(level: Level, session: UnlockSession = unlo
   const keys: OpenKeys = { [level]: await freshKey() }
   try {
     const copies = await listKeyCopies()
-    await wrapForSigner(keys, level === 'yubikey' ? 'security-key' : 'platform', { copies, session })
+    await wrapForSigner(keys, level === 'yubikey' || isMacApp() ? 'security-key' : 'platform', { copies, session })
     const k = keys[level]!
     await session.unlock(level, new Uint8Array(k.raw), k.keyVersion)
   } finally {
@@ -258,7 +259,9 @@ export type KeySource = { kind: 'passkey' } | { kind: 'card'; words: string | st
  * Give access to a passkey the account already has (a new device's own
  * passkey, a YubiKey registered earlier): open the keys with another
  * passkey or with the paper card, then touch the passkey to give them to.
- * The Secret level is left open in this session.
+ * The Secret level is left open in this session. In the installed
+ * app, "this device" is a Touch ID or Face ID copy kept on it: the server
+ * has none to add.
  */
 export async function grantPasskey(
   source: KeySource,
@@ -272,6 +275,12 @@ export async function grantPasskey(
       ? await openWithCard(source.words, copies)
       : (await openWithPasskey(wantYubikey ? ['secret', 'yubikey'] : ['secret'], { copies, session })).keys
   try {
+    if (authenticator === 'platform' && keepsOwnCopy()) {
+      if (!keys.secret) throw new CryptoError('NO_KEY_COPY')
+      await keepForTouchId(keys.secret.keyId, keys.secret.raw)
+      await openSession(keys, session)
+      return []
+    }
     if (wantYubikey) await withYubikeyLevel(keys, copies, session)
     const added = await wrapForSigner(keys, authenticator, { copies, session })
     await openSession(keys, session)
